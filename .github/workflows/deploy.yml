@@ -6,11 +6,10 @@ on:
     branches:
       - main
 
-# Нужно для checkout, чтения настроек Pages и OIDC-деплоя.
+# check и smoke читают только репозиторий. Права Pages и OIDC нужны
+# исключительно задаче deploy — выдаём их на уровне job, а не всего workflow.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Не запускаем два деплоя одновременно; новый push в main ждёт предыдущий.
 concurrency:
@@ -55,10 +54,6 @@ jobs:
             exit 1
           fi
 
-      - name: Configure GitHub Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/configure-pages@v5
-
       - name: Clean previous build
         run: rm -rf dist
 
@@ -96,12 +91,19 @@ jobs:
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4

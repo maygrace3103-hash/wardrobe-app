@@ -82,9 +82,11 @@ auth.users (Supabase)
 ```
 
 - `profiles`: `id`, `name`, `gender`, `is_demo`, `active_capsule_id`, `created_at`.
-- `items`: `id`, `user_id`, `name`, `category`, `colors[]`, `seasons[]`, `custom_color`, `image_path`, `image_has_alpha`, `created_at`.
-- `capsules`: `id`, `user_id`, `name`, `created_at`; имя уникально у пользователя без учёта регистра.
+- `items`: `id`, `user_id`, `name` (1–100), `category`, `colors[]` (1–10), `seasons[]` (1–10), `custom_color`, `image_path`, `image_has_alpha`, `created_at`.
+- `capsules`: `id`, `user_id`, `name` (1–60), `created_at`; имя уникально у пользователя без учёта регистра.
 - `capsule_items`: `capsule_id`, `item_id`, `position`; каскады при удалении капсулы/вещи.
+
+Для существующего проекта те же ограничения и явный `revoke ... from anon` добавляет `supabase/security-hardening.sql`; `schema.sql` — для чистого проекта.
 
 Триггер `handle_new_user` после вставки в `auth.users` создаёт профиль:
 
@@ -104,7 +106,7 @@ RLS включён на всех таблицах. Каждая политика
 | `capsules` | своя | своя | своя | своя |
 | `capsule_items` | своя капсула и своя вещь | то же | то же | то же |
 
-Политики не заменяют `GRANT`: в `schema.sql` добавлен явный блок `grant ... to authenticated`. Роль `anon` доступа к таблицам не имеет; анонимный пользователь Supabase Auth после `signInAnonymously()` получает роль `authenticated` и работает по тем же политикам.
+Политики не заменяют `GRANT`: в `schema.sql` добавлен явный блок `grant ... to authenticated` и `revoke all on all tables in schema public from anon`. Роль `anon` доступа к таблицам не имеет; анонимный пользователь Supabase Auth после `signInAnonymously()` получает роль `authenticated` и работает по тем же политикам.
 
 ## 6. Storage
 
@@ -116,7 +118,7 @@ RLS включён на всех таблицах. Каждая политика
   2. data URL → Blob;
   3. PNG → `.png` и `image_has_alpha = true`, иначе JPEG → `.jpg`;
   4. `upload(path, blob, { contentType, upsert: true })`.
-- `createSignedUrlMap(paths)` запрашивает `createSignedUrls` на 24 часа; карта `path → signedUrl` подставляется в `item.imageDataUrl`. Интерфейс не знает, что URL временный.
+- `createSignedUrlMap(paths)` запрашивает `createSignedUrls` на 1 час; карта `path → signedUrl` подставляется в `item.imageDataUrl`. Интерфейс не знает, что URL временный.
 - Удаление: `remove([path])` перед удалением строки `items`, при замене фото с другой расширением и при «Сбросить к демо». Ошибка Storage не блокирует удаление записи, но пишется в консоль.
 
 ## 7. Погодный слой Open-Meteo
@@ -218,6 +220,7 @@ mapItemRow(row, signedUrl) => {
 createClient(persistSession: true)
   → onAuthStateChange
       INITIAL_SESSION / SIGNED_IN(session)
+        → если authUser.id изменился: clear profile/items/capsules
         → setAuthUser
         → loadWardrobeData(user)
             → loadProfile(user) (при отсутствии — insert своей строки)
@@ -251,13 +254,15 @@ validateLogin → signInWithPassword → SIGNED_IN → loadWardrobeData
 ### 9.4. Восстановление пароля
 
 ```
-«Забыли пароль?» → resetPasswordForEmail(email, { redirectTo: origin })
+«Забыли пароль?» → resetPasswordForEmail(email, { redirectTo: getAuthRedirectUrl() })
+  → getAuthRedirectUrl() = new URL(import.meta.env.BASE_URL, origin)
   → письмо Supabase
   → переход по ссылке → detectSessionInUrl
   → событие PASSWORD_RECOVERY (и/или type=recovery в URL)
   → PasswordRecoveryScreen
   → updateUser({ password })
-  → сессия остаётся → гардероб открывается
+  → signOut({ scope: 'others' })
+  → повторная загрузка профиля и гардероба → сессия остаётся
 ```
 
 После сохранения или отмены URL очищается через `history.replaceState`, чтобы повторная загрузка не открывала форму снова.
@@ -359,17 +364,19 @@ removeItem(itemId)
 - Сессия Supabase хранится в `localStorage` под ключом SDK (`sb-<ref>-auth-token`) — это стандартное поведение `persistSession: true`. Пользователи, пароли и гардероб туда не пишутся.
 - Доступ к строкам и файлам ограничен RLS и Storage policies; клиентские фильтры — только UX.
 - Anon/publishable key публичен по дизайну Supabase; service_role key в браузер не попадает.
+- RLS дополнен явным `revoke all on all tables in schema public from anon`; названия вещей ограничены 100 символами, массивы цветов/сезонов — 10 элементами.
+- `index.html` задаёт meta CSP (свои скрипты, Supabase, Open-Meteo, Google Fonts) и `referrer: no-referrer`. Production-политика строгая; dev-режим подменяет её через `vite.config.js`, чтобы работали React Refresh и HMR.
 - Open-Meteo получает только координаты города. Email, профиль, вещи, капсулы и фото во внешний API не уходят; ключей и серверного прокси нет.
 - Старый ключ `wardrobe.v1` не читается, поэтому старые данные не всплывают и не мешают.
 
 ## 13. Ограничения
 
-- Signed URL действуют 24 часа; после истечения нужно перезагрузить гардероб (повторный вход/перезагрузка вкладки).
+- Signed URL действуют 1 час; после истечения нужно перезагрузить гардероб (повторный вход/перезагрузка вкладки).
 - Нет Realtime: вторая вкладка увидит изменения после перезагрузки.
 - Нет переноса данных из `localStorage`.
 - Нет смены email, удаления аккаунта и OAuth в интерфейсе.
 - SMTP, подтверждение email и Anonymous Sign-Ins настраиваются в панели Supabase; от этого зависят письма и демо-вход.
-- Фото ограничены 2 МБ на объект; приложение сжимает их до 450 × 450 px, поэтому обычно заметно меньше.
+- Фото ограничены 2 МБ на объект; приложение сжимает их до 450 × 450 px, поэтому обычно заметно меньше. Отдельных серверных квот на количество вещей/фото у пользователя пока нет — это остаётся риском общего лимита проекта.
 - Погода запрашивается при каждом открытии экрана «Гардероб», без кэша и серверного прокси. При недоступности Open-Meteo виджет показывает ошибку, но гардероб, капсулы и конструктор работают.
 - Выбранный город и погодный фильтр живут в состоянии экрана и сбрасываются после перезагрузки; в Supabase они не сохраняются.
 

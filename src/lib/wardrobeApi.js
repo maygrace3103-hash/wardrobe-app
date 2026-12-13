@@ -7,10 +7,50 @@
 import { ITEM_PHOTOS_BUCKET, supabase } from './supabase.js';
 import { SEED_ITEMS } from '../data/seed.js';
 
-export const SIGNED_URL_TTL_SECONDS = 60 * 60 * 24;
+// Ссылки на фото живут час: этого хватает на просмотр гардероба, а утечка
+// адреса не оставляет фото доступным на сутки.
+export const SIGNED_URL_TTL_SECONDS = 60 * 60;
+
+// Те же лимиты продублированы check-ограничениями в supabase/schema.sql.
+export const ITEM_NAME_MAX_LENGTH = 100;
+export const CAPSULE_NAME_MAX_LENGTH = 60;
+export const ITEM_COLLECTION_MAX_LENGTH = 10;
 
 // Одновременные загрузки демо-профиля делят одно засеивание.
 const demoSeedPromises = new Map();
+
+function assertItemPayload(payload) {
+  if (typeof payload?.name === 'string') {
+    const name = payload.name.trim();
+    if (name.length > ITEM_NAME_MAX_LENGTH) {
+      throw new Error(
+        `Название вещи — не длиннее ${ITEM_NAME_MAX_LENGTH} символов`,
+      );
+    }
+  }
+
+  const collections = [
+    ['colors', 'цветов'],
+    ['seasons', 'сезонов'],
+  ];
+
+  collections.forEach(([field, label]) => {
+    const values = payload?.[field];
+    if (Array.isArray(values) && values.length > ITEM_COLLECTION_MAX_LENGTH) {
+      throw new Error(
+        `Можно выбрать не больше ${ITEM_COLLECTION_MAX_LENGTH} ${label}`,
+      );
+    }
+  });
+}
+
+function assertCapsuleName(name) {
+  if (String(name ?? '').trim().length > CAPSULE_NAME_MAX_LENGTH) {
+    throw new Error(
+      `Название капсулы — не длиннее ${CAPSULE_NAME_MAX_LENGTH} символов`,
+    );
+  }
+}
 
 // ---------- Преобразование строк БД в форму интерфейса ----------
 
@@ -354,6 +394,8 @@ export async function seedDemoItems(userId) {
 // ---------- Вещи ----------
 
 export async function insertItemRow(row) {
+  assertItemPayload(row);
+
   const { data, error } = await supabase
     .from('items')
     .insert(row)
@@ -365,6 +407,8 @@ export async function insertItemRow(row) {
 }
 
 export async function updateItemRow(userId, itemId, patch) {
+  assertItemPayload(patch);
+
   const { data, error } = await supabase
     .from('items')
     .update(patch)
@@ -399,6 +443,8 @@ export async function deleteAllUserItems(userId) {
 // ---------- Капсулы ----------
 
 export async function insertCapsule(userId, name) {
+  assertCapsuleName(name);
+
   const { data, error } = await supabase
     .from('capsules')
     .insert({ user_id: userId, name })

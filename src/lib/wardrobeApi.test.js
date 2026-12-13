@@ -15,11 +15,14 @@ vi.mock('./supabase.js', () => ({
 import {
   createSignedUrlMap,
   humanizeSupabaseError,
+  insertCapsule,
+  insertItemRow,
   loadWardrobeData,
   mapItemRow,
   mapProfileRow,
   replaceCapsuleItems,
   SIGNED_URL_TTL_SECONDS,
+  updateItemRow,
   uploadItemPhoto,
 } from './wardrobeApi.js';
 
@@ -121,7 +124,7 @@ describe('wardrobeApi: маппинг профиля и вещи', () => {
       imageHasAlpha: true,
     });
 
-    expect(SIGNED_URL_TTL_SECONDS).toBe(86_400);
+    expect(SIGNED_URL_TTL_SECONDS).toBe(3_600);
   });
 });
 
@@ -415,5 +418,45 @@ describe('wardrobeApi: состав капсулы', () => {
 
     expect(deleteEq).toHaveBeenCalledWith('capsule_id', 'capsule-1');
     expect(insert).not.toHaveBeenCalled();
+  });
+});
+
+describe('wardrobeApi: ограничения размеров полей', () => {
+  const validItem = {
+    name: 'Белая футболка',
+    category: 'tops',
+    colors: ['white'],
+    seasons: ['winter'],
+  };
+
+  it('отклоняет название вещи длиннее 100 символов', async () => {
+    await expect(
+      insertItemRow({ ...validItem, name: 'я'.repeat(101) }),
+    ).rejects.toThrow('не длиннее 100 символов');
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+  });
+
+  it('отклоняет больше 10 цветов или сезонов', async () => {
+    await expect(
+      insertItemRow({
+        ...validItem,
+        colors: Array.from({ length: 11 }, (_, index) => `color-${index}`),
+      }),
+    ).rejects.toThrow('не больше 10 цветов');
+
+    await expect(
+      updateItemRow('user-1', 'item-1', {
+        ...validItem,
+        seasons: Array.from({ length: 11 }, (_, index) => `season-${index}`),
+      }),
+    ).rejects.toThrow('не больше 10 сезонов');
+    expect(supabaseMock.from).not.toHaveBeenCalled();
+  });
+
+  it('отклоняет название капсулы длиннее 60 символов', async () => {
+    await expect(insertCapsule('user-1', 'к'.repeat(61))).rejects.toThrow(
+      'не длиннее 60 символов',
+    );
+    expect(supabaseMock.from).not.toHaveBeenCalled();
   });
 });

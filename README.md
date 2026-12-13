@@ -44,7 +44,9 @@ corepack enable
 1. Создайте проект в Supabase.
 2. В **SQL Editor** выполните `supabase/schema.sql` на чистом проекте.
    На существующем проекте дополнительно выполните блок
-   `grant ... to authenticated` из раздела RLS.
+   `grant ... to authenticated` из раздела RLS и
+   [`supabase/security-hardening.sql`](./supabase/security-hardening.sql):
+   он добавляет ограничения длины/массивов и явный `revoke ... from anon`.
 3. В **Authentication → Providers** включите Email и Anonymous Sign-Ins.
 4. В **Authentication → URL Configuration** укажите Site URL и Redirect URLs:
    `http://127.0.0.1:5173`.
@@ -147,5 +149,7 @@ pnpm run preview
 - [`PRD.md`](./PRD.md) — требования и границы текущей версии.
 - [`ARCHITECTURE.md`](./ARCHITECTURE.md) — устройство приложения, данные, RLS и Storage.
 - [`supabase/schema.sql`](./supabase/schema.sql) — таблицы, триггеры, политики, bucket.
+- [`supabase/security-hardening.sql`](./supabase/security-hardening.sql) — миграция ограничений и `revoke` для существующего проекта.
+- [`SECURITY_AUDIT.md`](./SECURITY_AUDIT.md) — отчёт аудита, внесённые исправления и принятые компромиссы.
 - [`DESIGN.md`](./DESIGN.md) и [`DESIGN_PLAN.md`](./DESIGN_PLAN.md) — дизайн-система.
 - [`AGENTS.md`](./AGENTS.md) — правила работы над проектом.

@@ -23,12 +23,12 @@ create table public.profiles (
 create table public.items (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references public.profiles(id) on delete cascade,
-  name text not null check (char_length(btrim(name)) > 0),
+  name text not null check (char_length(btrim(name)) between 1 and 100),
   category text not null check (
     category in ('tops', 'shirts_sweaters', 'outerwear', 'bottom', 'shoes', 'accessory')
   ),
-  colors text[] not null default '{}'::text[] check (cardinality(colors) > 0),
-  seasons text[] not null default '{}'::text[] check (cardinality(seasons) > 0),
+  colors text[] not null default '{}'::text[] check (cardinality(colors) between 1 and 10),
+  seasons text[] not null default '{}'::text[] check (cardinality(seasons) between 1 and 10),
   custom_color jsonb,
   image_path text,
   image_has_alpha boolean not null default false,
@@ -158,6 +158,10 @@ grant select, insert, update on public.profiles to authenticated;
 grant select, insert, update, delete on public.items to authenticated;
 grant select, insert, update, delete on public.capsules to authenticated;
 grant select, insert, update, delete on public.capsule_items to authenticated;
+
+-- Явно убираем доступ роли anon даже к будущим/случайно появившимся таблицам.
+-- RLS уже блокирует строки, но табличные привилегии должны быть закрыты отдельно.
+revoke all on all tables in schema public from anon;
 
 -- ---------- profiles: только своя строка ----------
 create policy "profiles_select_own" on public.profiles

@@ -101,7 +101,20 @@ export function useWardrobe() {
   const [notice, setNotice] = useState(null);
 
   const loadSeq = useRef(0);
+  const lastAuthUserId = useRef(null);
   const noticeTimer = useRef(null);
+
+  // При смене пользователя старые профиль/вещи/капсулы не должны оставаться
+  // в памяти даже на время загрузки нового гардероба.
+  const clearWardrobeState = useCallback(() => {
+    loadSeq.current += 1;
+    setProfile(null);
+    setItems([]);
+    setCapsules([]);
+    setLoadError('');
+    setIsDataLoading(false);
+    setNotice(null);
+  }, []);
 
   const pushNotice = useCallback((text, type = 'success') => {
     setNotice({ text, type, id: Date.now() });
@@ -149,25 +162,29 @@ export function useWardrobe() {
       if (!active) return;
 
       if (event === 'PASSWORD_RECOVERY') {
+        clearWardrobeState();
+        lastAuthUserId.current = session?.user?.id ?? null;
         setPasswordRecovery(true);
-        if (session?.user) setAuthUser(session.user);
+        setAuthUser(session?.user ?? null);
         setIsAuthLoading(false);
         return;
       }
 
       if (event === 'SIGNED_OUT') {
-        loadSeq.current += 1;
+        clearWardrobeState();
+        lastAuthUserId.current = null;
+        setPasswordRecovery(false);
         setAuthUser(null);
-        setProfile(null);
-        setItems([]);
-        setCapsules([]);
-        setLoadError('');
-        setIsDataLoading(false);
         setIsAuthLoading(false);
         return;
       }
 
       if (session?.user) {
+        if (lastAuthUserId.current !== session.user.id) {
+          clearWardrobeState();
+          lastAuthUserId.current = session.user.id;
+        }
+
         setAuthUser(session.user);
         setIsAuthLoading(false);
 
@@ -177,6 +194,9 @@ export function useWardrobe() {
         return;
       }
 
+      if (lastAuthUserId.current) clearWardrobeState();
+      lastAuthUserId.current = null;
+      setPasswordRecovery(false);
       setAuthUser(null);
       setIsAuthLoading(false);
     });
@@ -185,7 +205,7 @@ export function useWardrobe() {
       active = false;
       subscription.unsubscribe();
     };
-  }, [loadWardrobe]);
+  }, [clearWardrobeState, loadWardrobe]);
 
   const reload = useCallback(() => {
     if (authUser) loadWardrobe(authUser);
@@ -300,7 +320,7 @@ export function useWardrobe() {
       const validation = validateNewPassword(form);
       if (!validation.ok) return validation;
 
-      const { error } = await supabase.auth.updateUser({
+      const { data: updateData, error } = await supabase.auth.updateUser({
         password: form.password,
       });
 
@@ -311,12 +331,33 @@ export function useWardrobe() {
         );
       }
 
+      // Пароль изменён — завершаем остальные сессии, но оставляем текущую.
+      // Ошибка отзыва не должна отменять уже сохранённый пароль.
+      try {
+        const { error: revokeError } = await supabase.auth.signOut({
+          scope: 'others',
+        });
+        if (revokeError) {
+          console.warn('Не удалось завершить другие сессии:', revokeError);
+        }
+      } catch (revokeError) {
+        console.warn('Не удалось завершить другие сессии:', revokeError);
+      }
+
+      // После recovery-сессии профиль мог ещё не загрузиться: перечитываем
+      // гардероб явно, не полагаясь на порядок событий Supabase.
+      const recoveryUser = updateData?.user ?? authUser;
+      if (recoveryUser) {
+        setAuthUser(recoveryUser);
+        await loadWardrobe(recoveryUser);
+      }
+
       setPasswordRecovery(false);
       clearAuthRedirectParams();
       pushNotice('Новый пароль сохранён');
       return { ok: true };
     },
-    [pushNotice],
+    [authUser, loadWardrobe, pushNotice],
   );
 
   const cancelPasswordRecovery = useCallback(async () => {
