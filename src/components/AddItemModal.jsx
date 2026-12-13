@@ -14,8 +14,9 @@ import {
   getItemImage,
   getItemSeasons,
 } from '../data/meta.js';
-import { compressImageFile } from '../utils/imageUtils.js';
+import { compressImageFile } from '../lib/imageUtils.js';
 import { Button } from './ui/button.jsx';
+import { Checkbox } from './ui/checkbox.jsx';
 import {
   Dialog,
   DialogContent,
@@ -55,12 +56,16 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
   const [imageDataUrl, setImageDataUrl] = useState(() => getItemImage(item));
   const [imageRemoved, setImageRemoved] = useState(false);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [removeBackground, setRemoveBackground] = useState(true);
+  const [backgroundRemovalNotice, setBackgroundRemovalNotice] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [imageError, setImageError] = useState('');
   const [error, setError] = useState('');
   const nameRef = useRef(null);
   const customNameRef = useRef(null);
   const photoInputRef = useRef(null);
+  const sourcePhotoRef = useRef(null);
+  const photoRequestRef = useRef(0);
 
   const isCustomColor = colors.includes(CUSTOM_COLOR_ID);
   const allSeasonsSelected = CONCRETE_SEASON_IDS.every((seasonId) =>
@@ -99,23 +104,67 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
     clearError();
   }
 
+  async function processPhotoFile(file, withBackgroundRemoval) {
+    const requestId = photoRequestRef.current + 1;
+    photoRequestRef.current = requestId;
+    setIsProcessingImage(true);
+    setImageError('');
+    setBackgroundRemovalNotice('');
+
+    try {
+      const compressed = await compressImageFile(file, {
+        removeBackground: withBackgroundRemoval,
+      });
+      if (requestId !== photoRequestRef.current) return;
+
+      setImageDataUrl(compressed);
+      setImageRemoved(false);
+
+      // Если фон не удалось выделить, функция вернула JPEG: подскажем, что
+      // можно снять галочку и сохранить исходное фото.
+      if (
+        withBackgroundRemoval &&
+        compressed.startsWith('data:image/jpeg')
+      ) {
+        setBackgroundRemovalNotice(
+          'Фон не удалён: он слишком сложный или неоднородный. Снимите галочку, чтобы оставить фото как есть.',
+        );
+      }
+    } catch (photoError) {
+      if (requestId !== photoRequestRef.current) return;
+      setImageError(photoError?.message ?? 'Не удалось загрузить фото');
+    } finally {
+      if (requestId === photoRequestRef.current) setIsProcessingImage(false);
+    }
+  }
+
   async function handlePhotoChange(event) {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
 
-    setImageError('');
-    setIsProcessingImage(true);
+    sourcePhotoRef.current = file;
+    await processPhotoFile(file, removeBackground);
+  }
 
-    try {
-      const compressed = await compressImageFile(file);
-      setImageDataUrl(compressed);
-      setImageRemoved(false);
-    } catch (photoError) {
-      setImageError(photoError?.message ?? 'Не удалось загрузить фото');
-    } finally {
-      setIsProcessingImage(false);
-    }
+  async function handleBackgroundToggle(checked) {
+    const nextValue = Boolean(checked);
+    setRemoveBackground(nextValue);
+
+    // Переключатель меняет уже выбранное фото: перечитываем исходный файл,
+    // а не применяем порог к уменьшенному JPEG/PNG.
+    if (!sourcePhotoRef.current || isProcessingImage) return;
+    await processPhotoFile(sourcePhotoRef.current, nextValue);
+  }
+
+  function handleRemovePhoto() {
+    photoRequestRef.current += 1;
+    sourcePhotoRef.current = null;
+    setImageDataUrl(null);
+    setImageRemoved(true);
+    setImageError('');
+    setBackgroundRemovalNotice('');
+    setIsProcessingImage(false);
   }
 
   async function handleSubmit(event) {
@@ -276,23 +325,47 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
                     variant="ghost"
                     size="sm"
                     className="text-[#525866]"
-                    onClick={() => {
-                      setImageDataUrl(null);
-                      setImageRemoved(true);
-                      setImageError('');
-                    }}
+                    onClick={handleRemovePhoto}
                   >
                     Убрать фото
                   </Button>
                 ) : null}
                 <p className="field-hint field-hint--calm">
-                  Поддерживаются JPG, PNG и WebP. Для эффекта коллажа в
-                  Конструкторе нужно загрузить уже вырезанное фото без фона (PNG).
-                  Фото сжимается в браузере и загружается в приватное хранилище
-                  Supabase при сохранении.
+                  Поддерживаются JPG, PNG и WebP. Фото сжимается в браузере и
+                  загружается в приватное хранилище Supabase при сохранении.
+                  Ровный светлый фон можно удалить автоматически — тогда фото
+                  сохранится как прозрачный PNG для коллажа.
                 </p>
               </div>
             </div>
+
+            <div className="flex items-start gap-2.5 rounded-xl border border-[#E2E1DD] bg-white px-3 py-2.5">
+              <Checkbox
+                id="remove-background"
+                className="mt-0.5"
+                checked={removeBackground}
+                onCheckedChange={handleBackgroundToggle}
+                disabled={isProcessingImage}
+              />
+              <div className="flex flex-col gap-0.5">
+                <Label
+                  htmlFor="remove-background"
+                  className="cursor-pointer text-[13px] font-medium text-[#181818]"
+                >
+                  Удалить однотонный фон
+                </Label>
+                <p className="text-[11px] leading-snug text-[#525866]">
+                  Убирает ровный белый или светло-серый фон по краям и делает
+                  края мягкими. Если фон пёстрый или сложный, снимите галочку.
+                </p>
+              </div>
+            </div>
+
+            {backgroundRemovalNotice ? (
+              <p className="text-xs leading-snug text-[#525866]" role="status">
+                {backgroundRemovalNotice}
+              </p>
+            ) : null}
 
             {imageError ? (
               <p className="text-sm text-destructive" role="alert">

@@ -242,7 +242,8 @@ export async function uploadItemPhoto(userId, itemId, dataUrl) {
 
   if (error) throw error;
 
-  // compressImageFile возвращает PNG только если нашёл прозрачные пиксели.
+  // compressImageFile возвращает PNG, если фон удалён или в исходнике уже
+  // была прозрачность; PNG всегда считается изображением с alpha-каналом.
   return { path, hasAlpha: isPng };
 }
 

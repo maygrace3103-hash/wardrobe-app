@@ -549,7 +549,7 @@ export default function App() {
         <div className="app-footer__inner">
           <Button
             type="button"
-            variant={confirmingReset ? 'destructive' : 'ghost'}
+            variant="default"
             size="sm"
             className="app-footer__reset"
             onClick={handleResetClick}

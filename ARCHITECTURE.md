@@ -113,10 +113,11 @@ RLS включён на всех таблицах. Каждая политика
 - Bucket `item-photos`, приватный, лимит 2 МБ, MIME `image/jpeg` и `image/png`.
 - Путь: `{auth.uid()}/{item_id}.jpg|png`.
 - Политики `storage.objects` проверяют `(storage.foldername(name))[1] = auth.uid()::text` для select/insert/update/delete.
+- `removeUniformBackground(imageData)` — чистая canvas-функция: оценивает цвет рамки, проверяет однородность и светлоту, делает flood-fill от краёв, смягчает alpha по цветовому расстоянию и возвращает `removed: false` для сложного/тёмного фона. Всё выполняется локально, без сетевых запросов, WASM и воркеров.
 - `uploadItemPhoto(userId, itemId, dataUrl)`:
-  1. `compressImageFile` уже сжал фото в браузере;
+  1. `compressImageFile` уже сжал фото в браузере и при включённой опции убрал однотонный фон;
   2. data URL → Blob;
-  3. PNG → `.png` и `image_has_alpha = true`, иначе JPEG → `.jpg`;
+  3. PNG (прозрачность или удалённый фон) → `.png` и `image_has_alpha = true`, иначе JPEG → `.jpg`;
   4. `upload(path, blob, { contentType, upsert: true })`.
 - `createSignedUrlMap(paths)` запрашивает `createSignedUrls` на 1 час; карта `path → signedUrl` подставляется в `item.imageDataUrl`. Интерфейс не знает, что URL временный.
 - Удаление: `remove([path])` перед удалением строки `items`, при замене фото с другой расширением и при «Сбросить к демо». Ошибка Storage не блокирует удаление записи, но пишется в консоль.
@@ -289,7 +290,7 @@ signInAnonymously({ data: { name: 'Анна', gender: 'woman' } })
 
 ```
 AddItemModal (isSaving)
-  → компрессия фото в браузере (compressImageFile)
+  → компрессия и опциональное удаление однотонного фона (compressImageFile)
   → onSubmit(form)
       → addItem(form) в useWardrobe
           → crypto.randomUUID() = item.id

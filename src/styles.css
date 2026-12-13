@@ -90,6 +90,20 @@ body {
   }
 }
 
+/* Мышиный клик не должен рисовать фокусную рамку вокруг текста. */
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Один мягкий индикатор для клавиатуры вместо двойного outline + ring. */
+button:focus-visible,
+[role="button"]:not(.item-card):focus-visible,
+[role="tab"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid rgba(22, 34, 56, 0.32);
+  outline-offset: 3px;
+}
+
 .app {
   min-height: 100vh;
   display: flex;
@@ -152,8 +166,8 @@ body {
 }
 
 .topbar__user-badge:focus-visible {
-  outline: 2px solid #162238;
-  outline-offset: 2px;
+  outline: 2px solid rgba(22, 34, 56, 0.32);
+  outline-offset: 3px;
 }
 
 .topbar__user-avatar {
@@ -224,6 +238,12 @@ body {
   letter-spacing: 0.06em;
   color: #525866;
   transition: color 0.15s;
+}
+
+/* У текстовых вкладок навигации нет своего радиуса — фокусная обводка
+   получает мягкое скругление, не меняя подчёркивание активной вкладки. */
+.topbar__nav [data-slot="tabs-trigger"]:focus-visible {
+  border-radius: 6px;
 }
 
 .topbar__nav [data-slot="tabs-trigger"]:hover {
@@ -332,16 +352,26 @@ body {
 .app-footer__inner {
   max-width: 1220px;
   margin: 0 auto;
-  padding: 14px 24px 24px;
+  padding: 18px 24px 30px;
   display: flex;
   justify-content: flex-end;
 }
 
 .app-footer__reset {
+  height: 38px;
+  padding: 0 18px;
+  color: #ffffff;
+  background: #162238;
+  border: 1px solid #162238;
+  box-shadow: 0 8px 18px rgba(22, 34, 56, 0.14);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--muted);
+}
+
+.app-footer__reset:hover {
+  background: #0f1829;
+  border-color: #0f1829;
 }
 
 .screen-head {
@@ -717,8 +747,8 @@ body {
 }
 
 .compatible-item:focus-visible {
-  outline: 2px solid #162238;
-  outline-offset: 2px;
+  outline: 2px solid rgba(22, 34, 56, 0.32);
+  outline-offset: 3px;
 }
 
 .compatible-item__body {
@@ -940,48 +970,146 @@ body {
   margin-bottom: 12px;
 }
 
-.capsule-rows {
+.capsule-grid {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
 }
 
-.capsule-row {
+.capsule-card {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 12px;
   background: var(--surface-soft);
-  border: none;
-  border-radius: 14px;
-  font-size: 13.5px;
+  border: 1px solid transparent;
+  border-radius: 18px;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
-.capsule-row__name {
-  border: none;
-  background: transparent;
+.capsule-card:hover {
+  background: #ffffff;
+  border-color: #e2e1dd;
+  box-shadow: 0 10px 24px rgba(22, 34, 56, 0.06);
+}
+
+.capsule-card__preview {
+  position: relative;
+  flex: 0 0 92px;
+  width: 92px;
+  height: 92px;
   padding: 0;
-  font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif;
-  font-size: 13.5px;
-  font-weight: 400;
-  color: #181818;
-  text-align: left;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid #e2e1dd;
+  border-radius: 14px;
   cursor: pointer;
-  border-bottom: 1px dashed transparent;
 }
 
-.capsule-row__name:hover {
-  border-bottom-color: var(--border);
+.capsule-card__preview--cutout {
+  background-color: #f7f8fa;
+  background-image:
+    linear-gradient(45deg, #e7ebf2 25%, transparent 25%),
+    linear-gradient(-45deg, #e7ebf2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #e7ebf2 75%),
+    linear-gradient(-45deg, transparent 75%, #e7ebf2 75%);
+  background-position:
+    0 0,
+    0 7px,
+    7px -7px,
+    -7px 0;
+  background-size: 14px 14px;
 }
 
-.capsule-row__meta {
-  display: flex;
+.capsule-card__image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.capsule-card__image--cutout {
+  object-fit: contain;
+  padding: 6px;
+}
+
+.capsule-card__placeholder-pill {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  justify-content: center;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.86);
+  color: #525866;
+  font-size: 9px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.capsule-card__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  min-height: 92px;
+}
+
+.capsule-card__name {
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #181818;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.capsule-card__name:hover {
+  color: #162238;
+}
+
+.capsule-card__meta {
+  margin: 0;
+  color: #525866;
+  font-size: 10px;
+  line-height: 1.4;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.capsule-card__remove {
+  align-self: flex-start;
+  margin-top: auto;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #525866;
+  font-size: 10px;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.capsule-card__remove:hover {
+  color: #162238;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* ---------- Подсказки и пустые состояния ---------- */
@@ -994,6 +1122,74 @@ body {
   border-radius: 14px;
   font-size: 12.5px;
   color: var(--muted);
+}
+
+.weather-hint {
+  position: relative;
+  display: inline-flex;
+}
+
+.weather-hint__trigger {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  background: #ffffff;
+  border: 1px solid #e2e1dd;
+  border-radius: 50%;
+  color: #162238;
+  cursor: help;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+.weather-hint__trigger:hover {
+  background: #f0f2f6;
+  border-color: #162238;
+}
+
+.weather-hint__trigger svg {
+  width: 14px;
+  height: 14px;
+}
+
+.weather-hint__bubble {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  left: auto;
+  z-index: 50;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(3px);
+  background: #162238;
+  box-shadow: 0 12px 26px rgba(22, 34, 56, 0.22);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease,
+    visibility 0.14s ease;
+}
+
+.weather-hint:hover .weather-hint__bubble,
+.weather-hint:focus-within .weather-hint__bubble {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
 }
 
 .empty {
@@ -1917,16 +2113,118 @@ body {
   gap: 6px;
 }
 
+.lookbook-canvas-tones {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 4px;
+}
+
+.lookbook-canvas-tone-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.lookbook-canvas-tone {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: var(--tone-color);
+  border: 1px solid rgba(22, 34, 56, 0.2);
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.62);
+  cursor: pointer;
+  transition:
+    box-shadow 0.15s ease,
+    transform 0.15s ease;
+}
+
+.lookbook-canvas-tone:hover {
+  transform: scale(1.1);
+}
+
+.lookbook-canvas-tone.is-active {
+  border-color: #162238;
+  box-shadow:
+    0 0 0 2px #162238,
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62);
+}
+
+.lookbook-canvas-tone:focus-visible {
+  outline-offset: 2px;
+}
+
+.lookbook-canvas-tone__tooltip {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 50%;
+  z-index: 60;
+  width: max-content;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate(-50%, -3px);
+  background: #162238;
+  box-shadow: 0 12px 26px rgba(22, 34, 56, 0.22);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+  text-align: left;
+  text-transform: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  transition:
+    opacity 0.14s ease,
+    transform 0.14s ease,
+    visibility 0.14s ease;
+}
+
+.lookbook-canvas-tone-wrap:hover .lookbook-canvas-tone__tooltip,
+.lookbook-canvas-tone-wrap:focus-within .lookbook-canvas-tone__tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+
+/* Правый кружок: тултип раскрывается влево, чтобы не уйти за край. */
+.lookbook-canvas-tone-wrap--dark .lookbook-canvas-tone__tooltip {
+  right: 0;
+  left: auto;
+  transform: translateY(-3px);
+}
+
+.lookbook-canvas-tone-wrap--dark:hover .lookbook-canvas-tone__tooltip,
+.lookbook-canvas-tone-wrap--dark:focus-within .lookbook-canvas-tone__tooltip {
+  transform: translateY(0);
+}
+
 .lookbook-canvas {
   position: relative;
   min-height: clamp(560px, 68vh, 720px);
   overflow: hidden;
   isolation: isolate;
-  background:
-    radial-gradient(circle at 50% 34%, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0) 58%),
-    #f0f2f6;
+  background: #e2e6ed;
   border-radius: 16px;
-  box-shadow: inset 0 0 0 1px rgba(22, 34, 56, 0.045);
+  box-shadow: inset 0 0 0 1px rgba(22, 34, 56, 0.06);
+  transition: background-color 0.2s ease;
+}
+
+.lookbook-canvas--light {
+  background: #f6f7f9;
+}
+
+.lookbook-canvas--studio {
+  background: #e2e6ed;
+}
+
+.lookbook-canvas--dark {
+  background: #242b3a;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .lookbook-canvas::before {
@@ -1935,9 +2233,14 @@ body {
   z-index: 0;
   content: "";
   pointer-events: none;
-  background-image: radial-gradient(rgba(22, 34, 56, 0.055) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(22, 34, 56, 0.07) 1px, transparent 1px);
   background-size: 22px 22px;
-  opacity: 0.32;
+  opacity: 0.34;
+}
+
+.lookbook-canvas--dark::before {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.22) 1px, transparent 1px);
+  opacity: 0.44;
 }
 
 .lookbook-cutout {
@@ -1961,14 +2264,22 @@ body {
 
 .lookbook-cutout__inner {
   position: relative;
-  transform-origin: top center;
+  transform-origin: center center;
+  /* transform сюда не входит: угол и перетаскивание применяются мгновенно. */
   transition:
     filter 0.16s ease,
     box-shadow 0.16s ease;
 }
 
+.lookbook-cutout.is-dragging .lookbook-cutout__inner,
+.lookbook-cutout.is-rotating .lookbook-cutout__inner {
+  transition: none;
+}
+
 .lookbook-cutout.is-cutout .lookbook-cutout__image {
-  filter: drop-shadow(0 12px 20px rgba(22, 34, 56, 0.14));
+  filter:
+    drop-shadow(0 18px 26px rgba(22, 34, 56, 0.28))
+    drop-shadow(0 4px 8px rgba(22, 34, 56, 0.14));
 }
 
 .lookbook-cutout.is-opaque .lookbook-cutout__image {
@@ -1979,7 +2290,9 @@ body {
 }
 
 .lookbook-cutout.is-dragging.is-cutout .lookbook-cutout__image {
-  filter: drop-shadow(0 24px 34px rgba(22, 34, 56, 0.22));
+  filter:
+    drop-shadow(0 28px 38px rgba(22, 34, 56, 0.3))
+    drop-shadow(0 8px 14px rgba(22, 34, 56, 0.16));
 }
 
 .lookbook-cutout.is-dragging.is-opaque .lookbook-cutout__image {
@@ -2037,6 +2350,51 @@ body {
   border-color: rgba(22, 34, 56, 0.46);
 }
 
+/* Круглая ручка вращения на верхней кромке рамки. */
+.lookbook-cutout__rotate-handle {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  background: #162238;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 6px 14px rgba(22, 34, 56, 0.24);
+  color: #ffffff;
+  cursor: grab;
+  touch-action: none;
+  transition: opacity 0.15s ease;
+}
+
+.lookbook-cutout__rotate-handle svg {
+  width: 11px;
+  height: 11px;
+}
+
+.lookbook-cutout:hover .lookbook-cutout__rotate-handle,
+.lookbook-cutout.is-selected .lookbook-cutout__rotate-handle,
+.lookbook-cutout.is-dragging .lookbook-cutout__rotate-handle,
+.lookbook-cutout.is-rotating .lookbook-cutout__rotate-handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lookbook-cutout.is-rotating {
+  cursor: grabbing;
+}
+
+.lookbook-cutout.is-rotating .lookbook-cutout__rotate-handle {
+  cursor: grabbing;
+}
+
 /* Мини-панель Rhode Navy: масштаб, поворот и снятие с холста. */
 .lookbook-cutout__controls {
   position: absolute;
@@ -2053,8 +2411,7 @@ body {
   border-radius: 999px;
   box-shadow: 0 10px 24px rgba(22, 34, 56, 0.24);
   opacity: 0;
-  transform: translateX(-50%) rotate(var(--inv-rotate, 0deg))
-    scale(var(--inv-scale, 1));
+  transform: translateX(-50%);
   transform-origin: bottom center;
   transition: opacity 0.15s ease;
 }
@@ -2068,7 +2425,7 @@ body {
 .lookbook-cutout.is-controls-right .lookbook-cutout__controls {
   right: -8px;
   left: auto;
-  transform: rotate(var(--inv-rotate, 0deg)) scale(var(--inv-scale, 1));
+  transform: none;
   transform-origin: bottom right;
 }
 
@@ -2079,7 +2436,7 @@ body {
 .lookbook-cutout.is-controls-left .lookbook-cutout__controls {
   left: -8px;
   right: auto;
-  transform: rotate(var(--inv-rotate, 0deg)) scale(var(--inv-scale, 1));
+  transform: none;
   transform-origin: bottom left;
 }
 
@@ -2094,11 +2451,12 @@ body {
   opacity: 1;
 }
 
-.lookbook-cutout__control {
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
+.lookbook-toolbar .lookbook-cutout__control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
   padding: 0;
   font-family: "Plus Jakarta Sans", "Inter", "Segoe UI", system-ui, sans-serif;
   font-size: 14px;
@@ -2116,6 +2474,11 @@ body {
   background: rgba(255, 255, 255, 0.18);
 }
 
+.lookbook-cutout__control:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.78);
+  outline-offset: 2px;
+}
+
 .lookbook-cutout__control:disabled {
   cursor: default;
   opacity: 0.35;
@@ -2123,6 +2486,7 @@ body {
 
 .lookbook-cutout__control.is-remove {
   font-size: 16px;
+  line-height: 1;
 }
 
 .lookbook-cutout__control-sep {
@@ -2130,53 +2494,6 @@ body {
   height: 14px;
   margin: 0 2px;
   background: rgba(255, 255, 255, 0.2);
-}
-
-.lookbook-cutout__rotation {
-  width: 64px;
-  height: 24px;
-  padding: 0 4px;
-  margin: 0 2px;
-  cursor: pointer;
-  appearance: none;
-  background: transparent;
-}
-
-.lookbook-cutout__rotation::-webkit-slider-runnable-track {
-  height: 3px;
-  background: rgba(255, 255, 255, 0.32);
-  border-radius: 999px;
-}
-
-.lookbook-cutout__rotation::-webkit-slider-thumb {
-  width: 12px;
-  height: 12px;
-  margin-top: -4.5px;
-  appearance: none;
-  background: #ffffff;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
-}
-
-.lookbook-cutout__rotation::-moz-range-track {
-  height: 3px;
-  background: rgba(255, 255, 255, 0.32);
-  border-radius: 999px;
-}
-
-.lookbook-cutout__rotation::-moz-range-thumb {
-  width: 12px;
-  height: 12px;
-  background: #ffffff;
-  border: 0;
-  border-radius: 50%;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
-}
-
-.lookbook-cutout__rotation:focus-visible {
-  outline: 1px solid rgba(255, 255, 255, 0.75);
-  outline-offset: 2px;
-  border-radius: 999px;
 }
 
 .lookbook-empty {
@@ -2226,6 +2543,20 @@ body {
   margin-top: 6px;
 }
 
+.lookbook-canvas--dark .lookbook-empty__mark {
+  color: #f6f7f9;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28);
+}
+
+.lookbook-canvas--dark .lookbook-empty__title {
+  color: #f6f7f9;
+}
+
+.lookbook-canvas--dark .lookbook-empty__text {
+  color: #c7cfdb;
+}
+
 .lookbook__hint {
   display: flex;
   align-items: flex-start;
@@ -2242,6 +2573,14 @@ body {
   height: 14px;
   margin-top: 1px;
   color: #162238;
+}
+
+.lookbook__hint--dark {
+  color: #707b8e;
+}
+
+.lookbook__hint--dark svg {
+  color: #9aa5b8;
 }
 
 /* ---------- Р Р°Р·Р±РѕСЂ AI-СЃС‚РёР»РёСЃС‚Р° ---------- */

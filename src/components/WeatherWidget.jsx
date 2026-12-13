@@ -7,6 +7,7 @@ import {
   CloudRain,
   CloudSnow,
   CloudSun,
+  HelpCircle,
   MapPin,
   RotateCcw,
   Search,
@@ -26,6 +27,9 @@ import { cn } from '../lib/utils.js';
 import { Button } from './ui/button.jsx';
 import { Input } from './ui/input.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover.jsx';
+
+const WEATHER_HINT =
+  'Погода из Open-Meteo помогает подобрать вещи по температуре и в один клик отфильтровать гардероб на сегодня';
 
 function WeatherGlyph({ icon, className = 'size-8' }) {
   const props = { className, 'aria-hidden': true };
@@ -153,6 +157,7 @@ export function WeatherWidget({ onApplySeason }) {
       <section
         className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#F0F2F6] px-5 py-4"
         aria-label="Погода"
+        title={WEATHER_HINT}
       >
         <div className="min-w-0">
           <p className="text-[11px] font-normal uppercase tracking-[0.06em] text-[#525866]">
@@ -178,6 +183,7 @@ export function WeatherWidget({ onApplySeason }) {
       <section
         className="mt-6 flex items-center gap-3 rounded-2xl bg-[#F0F2F6] px-5 py-4"
         aria-label="Погода"
+        title={WEATHER_HINT}
       >
         <CloudSun className="size-6 text-[#525866]" aria-hidden="true" />
         <div>
@@ -194,6 +200,7 @@ export function WeatherWidget({ onApplySeason }) {
     <section
       className="mt-6 rounded-2xl bg-[#F0F2F6] px-5 py-4"
       aria-label={`Погода в ${city.name}`}
+      title={WEATHER_HINT}
     >
       <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
         <div className="min-w-0">
@@ -325,6 +332,22 @@ export function WeatherWidget({ onApplySeason }) {
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center rounded-full border border-[#E2E1DD] bg-white px-2.5 py-1 text-[11px] font-normal uppercase tracking-[0.06em] text-[#162238]">
             {weather.season.label}
+          </span>
+          <span className="weather-hint">
+            <button
+              type="button"
+              className="weather-hint__trigger"
+              aria-label={WEATHER_HINT}
+            >
+              <HelpCircle aria-hidden="true" />
+            </button>
+            <span
+              className="weather-hint__bubble"
+              role="tooltip"
+              aria-hidden="true"
+            >
+              {WEATHER_HINT}
+            </span>
           </span>
           <Button
             type="button"

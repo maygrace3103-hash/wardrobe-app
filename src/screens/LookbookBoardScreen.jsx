@@ -9,6 +9,7 @@ import {
   Move,
   Palette,
   Plus,
+  RotateCw,
   Sparkles,
 } from 'lucide-react';
 import {
@@ -29,12 +30,30 @@ import {
 } from '../lib/lookbook.js';
 import { analyzeLookbook } from '../lib/stylist.js';
 import { cn } from '../lib/utils.js';
-import { imageHasTransparency } from '../utils/imageUtils.js';
+import { imageHasTransparency } from '../lib/imageUtils.js';
 import { Badge } from '../components/ui/badge.jsx';
 import { Button } from '../components/ui/button.jsx';
 
 const OUTFIT_SLOT_ORDER = ['foundation', 'mid', 'outer', 'bottom', 'shoes', 'accessory'];
 const FALLBACK_ITEM_COLOR = '#181818';
+
+const CANVAS_TONES = [
+  {
+    id: 'light',
+    color: '#F6F7F9',
+    hint: 'Светлый фон — лучше всего для тёмных, ярких и серых вещей',
+  },
+  {
+    id: 'studio',
+    color: '#E2E6ED',
+    hint: 'Студийный серый фон — оптимален для белых и светлых вещей',
+  },
+  {
+    id: 'dark',
+    color: '#242B3A',
+    hint: 'Тёмный графитовый фон — максимальный контраст для белых, серых и пастельных вещей',
+  },
+];
 
 // Безопасный разбор для случая, если стилист не смог обработать
 // повреждённую вещь: панель показывает нейтральный текст, а не падает.
@@ -179,6 +198,7 @@ function LookbookCutout({
   isDragging,
   isSelected,
   onPointerDown,
+  onSelect,
   onRemove,
   onScaleChange,
   onRotateChange,
@@ -188,6 +208,9 @@ function LookbookCutout({
   const image = safeItemImage(item);
   const transparent = useImageTransparency(image, Boolean(item.imageHasAlpha));
   const [imageFailed, setImageFailed] = useState(false);
+  const [isRotating, setIsRotating] = useState(false);
+  const cutoutRef = useRef(null);
+  const rotationRef = useRef(null);
 
   useEffect(() => {
     setImageFailed(false);
@@ -196,17 +219,101 @@ function LookbookCutout({
   const controlsBelow = position.y < 14;
   const itemCenter = position.x + position.width / 2;
   const controlsAlign = itemCenter > 65 ? 'right' : itemCenter < 35 ? 'left' : 'center';
-  const sliderRotation = ((Math.round(position.rotation) % 360) + 360) % 360;
+
+  function beginRotation(event) {
+    if (event.button !== 0) return false;
+
+    const article = cutoutRef.current;
+    if (!article) return false;
+
+    const rect = article.getBoundingClientRect();
+    const centerX = rect.left + rect.width / 2;
+    const centerY = rect.top + rect.height / 2;
+    const pointerAngle =
+      (Math.atan2(event.clientY - centerY, event.clientX - centerX) * 180) /
+      Math.PI;
+
+    rotationRef.current = {
+      pointerId: event.pointerId,
+      centerX,
+      centerY,
+      pointerAngle,
+      startRotation: position.rotation,
+    };
+    onSelect?.(item.id);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setIsRotating(true);
+    return true;
+  }
+
+  function resetRotation() {
+    rotationRef.current = null;
+    setIsRotating(false);
+  }
+
+  function handleRotatePointerDown(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    beginRotation(event);
+  }
+
+  function handleCutoutPointerDown(event) {
+    if (event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      beginRotation(event);
+      return;
+    }
+
+    onPointerDown(event, item.id);
+  }
+
+  function handleRotatePointerMove(event) {
+    const drag = rotationRef.current;
+    if (!drag || event.pointerId !== drag.pointerId) return;
+
+    event.preventDefault();
+
+    const pointerAngle =
+      (Math.atan2(event.clientY - drag.centerY, event.clientX - drag.centerX) *
+        180) /
+      Math.PI;
+    let delta = pointerAngle - drag.pointerAngle;
+    if (delta > 180) delta -= 360;
+    if (delta < -180) delta += 360;
+
+    let nextRotation = drag.startRotation + delta;
+    if (event.shiftKey) {
+      nextRotation = Math.round(nextRotation / 15) * 15;
+    }
+
+    const normalized = ((nextRotation % 360) + 360) % 360;
+    onRotationSet(item.id, normalized > 180 ? normalized - 360 : normalized);
+  }
+
+  function handleRotatePointerUp(event) {
+    if (!rotationRef.current || event.pointerId !== rotationRef.current.pointerId) {
+      return;
+    }
+
+    event.stopPropagation();
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    resetRotation();
+  }
 
   if (!image || imageFailed) return null;
 
   return (
     <article
+      ref={cutoutRef}
       className={cn(
         'lookbook-cutout',
         `lookbook-cutout--${slot.id}`,
         transparent ? 'is-cutout' : 'is-opaque',
         isDragging && 'is-dragging',
+        isRotating && 'is-rotating',
         isSelected && 'is-selected',
         controlsBelow && 'is-controls-below',
         controlsAlign === 'right' && 'is-controls-right',
@@ -216,12 +323,14 @@ function LookbookCutout({
         left: `${position.x}%`,
         top: `${position.y}%`,
         width: `${position.width}%`,
-        '--inv-scale': 1 / position.scale,
-        '--inv-rotate': `${-position.rotation}deg`,
       }}
       role="group"
-      aria-label={`${slot.label}: ${item.name}. Перетащите вещь, измените масштаб или поворот`}
-      onPointerDown={(event) => onPointerDown(event, item.id)}
+      aria-label={`${slot.label}: ${item.name}. Перетащите вещь, измените масштаб или поворот. Shift — вращение вокруг центра`}
+      onPointerDown={handleCutoutPointerDown}
+      onPointerMove={handleRotatePointerMove}
+      onPointerUp={handleRotatePointerUp}
+      onPointerCancel={handleRotatePointerUp}
+      onLostPointerCapture={resetRotation}
     >
       <div
         className="lookbook-cutout__inner"
@@ -237,12 +346,30 @@ function LookbookCutout({
           onError={() => setImageFailed(true)}
         />
         <span className="lookbook-cutout__outline" aria-hidden="true" />
+      </div>
 
-        <div
-          className="lookbook-cutout__controls"
+      <button
+        type="button"
+        className="lookbook-cutout__rotate-handle"
+        aria-label={`Повернуть вещь «${item.name}». Потяните мышкой, Shift — шаг 15°`}
+        title="Потяните, чтобы повернуть. Shift — шаг 15°"
+        onPointerDown={handleRotatePointerDown}
+        onPointerMove={handleRotatePointerMove}
+        onPointerUp={handleRotatePointerUp}
+        onPointerCancel={handleRotatePointerUp}
+        onLostPointerCapture={resetRotation}
+        onMouseDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <RotateCw aria-hidden="true" />
+      </button>
+
+      <div
+        className="lookbook-cutout__controls lookbook-toolbar"
           role="toolbar"
           aria-label={`Управление вещью «${item.name}»`}
           onPointerDown={(event) => event.stopPropagation()}
+          onMouseDown={(event) => event.stopPropagation()}
         >
           <button
             type="button"
@@ -296,21 +423,6 @@ function LookbookCutout({
             ↻
           </button>
           <span className="lookbook-cutout__control-sep" aria-hidden="true" />
-          <input
-            type="range"
-            min="0"
-            max="359"
-            step="1"
-            value={sliderRotation}
-            className="lookbook-cutout__rotation"
-            aria-label="Свободный поворот вещи"
-            title="Свободный поворот"
-            onChange={(event) => {
-              event.stopPropagation();
-              onRotationSet(item.id, Number(event.target.value));
-            }}
-          />
-          <span className="lookbook-cutout__control-sep" aria-hidden="true" />
           <button
             type="button"
             className="lookbook-cutout__control is-remove"
@@ -321,9 +433,22 @@ function LookbookCutout({
               onRemove(slot.id, item.id);
             }}
           >
-            ×
+            <svg
+              width="12"
+              height="12"
+              viewBox="0 0 12 12"
+              fill="none"
+              aria-hidden="true"
+              focusable="false"
+            >
+              <path
+                d="M2.25 2.25l7.5 7.5M9.75 2.25l-7.5 7.5"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+              />
+            </svg>
           </button>
-        </div>
       </div>
     </article>
   );
@@ -453,6 +578,7 @@ export function LookbookBoardScreen({
   );
   const [draggingItemId, setDraggingItemId] = useState(null);
   const [selectedItemId, setSelectedItemId] = useState(null);
+  const [canvasTone, setCanvasTone] = useState('studio');
   const boardRef = useRef(null);
   const dragRef = useRef(null);
 
@@ -662,7 +788,7 @@ export function LookbookBoardScreen({
   function handleRotationSet(itemId, rotation) {
     if (!Number.isFinite(rotation)) return;
     updateItemTransform(itemId, {
-      rotation: Math.min(359, Math.max(0, Math.round(rotation))),
+      rotation: Math.min(180, Math.max(-180, Math.round(rotation))),
     });
   }
 
@@ -721,8 +847,7 @@ export function LookbookBoardScreen({
         </div>
         <p>
           Собирайте флэтлей из вещей с фото: переносите их на студийный холст,
-          накладывайте слоями и читайте живой разбор AI-стилиста. Вырезанные PNG
-          получают тень по контуру, обычные фото — аккуратное скругление.
+          накладывайте слоями и читайте живой разбор AI-стилиста.
         </p>
       </div>
 
@@ -929,6 +1054,43 @@ export function LookbookBoardScreen({
               </div>
 
               <div className="lookbook__board-actions">
+                <div
+                  className="lookbook-canvas-tones"
+                  role="group"
+                  aria-label="Фон холста"
+                >
+                  {CANVAS_TONES.map((tone) => (
+                    <div
+                      key={tone.id}
+                      className={cn(
+                        'lookbook-canvas-tone-wrap',
+                        `lookbook-canvas-tone-wrap--${tone.id}`,
+                      )}
+                    >
+                      <button
+                        type="button"
+                        className={cn(
+                          'lookbook-canvas-tone',
+                          `lookbook-canvas-tone--${tone.id}`,
+                          canvasTone === tone.id && 'is-active',
+                        )}
+                        style={{ '--tone-color': tone.color }}
+                        aria-label={tone.hint}
+                        aria-pressed={canvasTone === tone.id}
+                        title={tone.hint}
+                        onClick={() => setCanvasTone(tone.id)}
+                      />
+                      <span
+                        className="lookbook-canvas-tone__tooltip"
+                        role="tooltip"
+                        aria-hidden="true"
+                      >
+                        {tone.hint}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
                 <Badge
                   variant="secondary"
                   className="hidden border border-[#E5E5E2] bg-white text-[#162238] sm:inline-flex"
@@ -950,10 +1112,14 @@ export function LookbookBoardScreen({
 
             <div
               ref={boardRef}
-              className={cn('lookbook-canvas', draggingItemId && 'is-dragging')}
+              className={cn(
+                'lookbook-canvas',
+                `lookbook-canvas--${canvasTone}`,
+                draggingItemId && 'is-dragging',
+              )}
               aria-label="Студийный холст образа"
               onPointerDown={(event) => {
-                if (event.target === event.currentTarget) setSelectedSlot(null);
+                if (event.target === event.currentTarget) setSelectedItemId(null);
               }}
             >
               {boardEntries.length === 0 ? (
@@ -983,6 +1149,7 @@ export function LookbookBoardScreen({
                       isDragging={draggingItemId === entry.item.id}
                       isSelected={selectedItemId === entry.item.id}
                       onPointerDown={handlePointerDown}
+                      onSelect={setSelectedItemId}
                       onRemove={handleRemoveItem}
                       onScaleChange={handleScaleChange}
                       onRotateChange={handleRotateChange}
@@ -993,10 +1160,15 @@ export function LookbookBoardScreen({
               )}
             </div>
 
-            <p className="lookbook__hint">
+            <p
+              className={cn(
+                'lookbook__hint',
+                canvasTone === 'dark' && 'lookbook__hint--dark',
+              )}
+            >
               <Move aria-hidden="true" />
-              Перетащите вещь мышкой, меняйте масштаб и поворот через мини-панель,
-              а слои накладываются как в журнальном коллаже.
+              Перетаскивайте вещь мышкой / тачпадом, крутите с зажатым Shift
+              или с помощью кнопки вращения, меняйте масштаб через мини-панель.
             </p>
           </div>
 

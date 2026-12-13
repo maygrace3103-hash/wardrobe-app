@@ -4,7 +4,8 @@ import { Plus, X } from 'lucide-react';
 import {
   CATEGORIES,
   getCategoryLabel,
-  getItemColor,
+  getItemColors,
+  getItemImage,
   getItemSeasonsLabel,
 } from '../data/meta.js';
 import { buildOutfitsWithCandidates } from '../outfitEngine.js';
@@ -43,6 +44,66 @@ const SEASON_TABS = [
   { id: 'autumn', label: 'Осень' },
   { id: 'winter', label: 'Зима' },
 ];
+
+// Крупная карточка вещи в капсуле: квадратное превью, название, категория и
+// сезон. Если фото нет — цветовая заглушка по палитре вещи.
+function CapsuleItemCard({ item, onOpen, onRemove }) {
+  const image = getItemImage(item);
+  const palette = getItemColors(item).map((color) => color.hex);
+  const placeholderBackground =
+    palette.length > 1
+      ? `linear-gradient(135deg, ${palette.slice(0, 4).join(', ')})`
+      : palette[0] ?? '#D5DAE2';
+
+  return (
+    <li className="capsule-card">
+      <button
+        type="button"
+        className={cn(
+          'capsule-card__preview',
+          image && item.imageHasAlpha && 'capsule-card__preview--cutout',
+        )}
+        style={image ? undefined : { background: placeholderBackground }}
+        onClick={() => onOpen(item.id)}
+        aria-label={`Открыть вещь «${item.name}»`}
+      >
+        {image ? (
+          <img
+            src={image}
+            alt={item.name}
+            loading="lazy"
+            className={cn(
+              'capsule-card__image',
+              item.imageHasAlpha && 'capsule-card__image--cutout',
+            )}
+          />
+        ) : (
+          <span className="capsule-card__placeholder-pill">Без фото</span>
+        )}
+      </button>
+
+      <div className="capsule-card__body">
+        <button
+          type="button"
+          className="capsule-card__name font-item-name"
+          onClick={() => onOpen(item.id)}
+        >
+          {item.name}
+        </button>
+        <p className="capsule-card__meta">
+          {getCategoryLabel(item.category)} · {getItemSeasonsLabel(item)}
+        </p>
+        <button
+          type="button"
+          className="capsule-card__remove"
+          onClick={() => onRemove(item.id)}
+        >
+          Убрать
+        </button>
+      </div>
+    </li>
+  );
+}
 
 export function CapsuleScreen({
   items,
@@ -394,44 +455,16 @@ export function CapsuleScreen({
 
               <section className="section">
                 <h2>Вещи в капсуле</h2>
-                <ul className="capsule-rows">
+                <ul className="capsule-grid">
                   {capsuleItems.map((item) => (
-                    <li key={item.id} className="capsule-row">
-                      <span
-                        className="color-dot color-dot--sm"
-                        style={{ background: getItemColor(item).hex }}
-                      />
-                      <button
-                        type="button"
-                        className="capsule-row__name"
-                        onClick={() => onOpenItem(item.id)}
-                      >
-                        {item.name}
-                      </button>
-                      <span className="capsule-row__meta">
-                        <Badge
-                          variant="secondary"
-                          className="border border-[#E2E1DD] bg-white text-[#525866]"
-                        >
-                          {getCategoryLabel(item.category)}
-                        </Badge>
-                        <Badge
-                          variant="secondary"
-                          className="border border-[#E2E1DD] bg-white text-[#525866]"
-                        >
-                          {getItemSeasonsLabel(item)}
-                        </Badge>
-                        <Button
-                          type="button"
-                          variant="link"
-                          size="sm"
-                          className="h-auto px-0 text-[#525866] hover:text-[#162238]"
-                          onClick={() => onToggleItemInCapsule(item.id, activeCapsule.id)}
-                        >
-                          Убрать
-                        </Button>
-                      </span>
-                    </li>
+                    <CapsuleItemCard
+                      key={item.id}
+                      item={item}
+                      onOpen={onOpenItem}
+                      onRemove={(itemId) =>
+                        onToggleItemInCapsule(itemId, activeCapsule.id)
+                      }
+                    />
                   ))}
                 </ul>
               </section>
