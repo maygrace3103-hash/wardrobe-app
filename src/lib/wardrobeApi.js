@@ -51,7 +51,8 @@ export function mapItemRow(row, signedUrl) {
 // ---------- Ошибки ----------
 
 export function humanizeSupabaseError(error) {
-  const message = String(error?.message ?? error ?? '');
+  const rawMessage = error?.message ?? error;
+  const message = typeof rawMessage === 'string' ? rawMessage : '';
 
   if (/Invalid login credentials/i.test(message)) {
     return 'Неверный email или пароль';
