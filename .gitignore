@@ -16,6 +16,11 @@ dist/
 *.zip
 *.log
 
+# Playwright: отчёты и артефакты прогонов
+playwright-report/
+test-results/
+blob-report/
+
 # ОС
 .DS_Store
 Thumbs.db

@@ -30,6 +30,17 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  // Playwright smoke-тесты лежат в e2e/ и запускаются отдельной командой
+  // `pnpm run test:smoke`; Vitest их не подхватывает.
+  test: {
+    exclude: [
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/.{idea,git,cache,output,temp}/**',
+      '**/{karma,rollup,webpack,vite,vitest,jest,ava,babel,nyc,cypress,playwright}.config.*',
+      'e2e/**',
+    ],
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

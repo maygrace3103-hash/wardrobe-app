@@ -77,13 +77,53 @@ pnpm run preview   # локальный предпросмотр сборки
 
 В CI используйте `pnpm install --frozen-lockfile` и `pnpm run build`.
 
+## Тесты
+
+Unit-тесты логики сочетаемости:
+
+```bash
+pnpm test
+```
+
+Smoke-тест опубликованной версии (Playwright + Chromium) проверяет экран входа,
+вход по email и паролю, загрузку гардероба, ответ Open-Meteo (город и
+температура) и переходы на вкладки «Капсула» и «Конструктор». Перед первым
+запуском установите браузер:
+
+```bash
+pnpm exec playwright install chromium
+pnpm run test:smoke
+```
+
+Учётные данные тестового аккаунта задаются только через окружение запуска и
+не хранятся в репозитории:
+
+```bash
+SMOKE_TEST_EMAIL="<тестовый email>" \
+SMOKE_TEST_PASSWORD="<пароль>" \
+pnpm run test:smoke
+```
+
+В PowerShell:
+
+```powershell
+$env:SMOKE_TEST_EMAIL = "<тестовый email>"
+$env:SMOKE_TEST_PASSWORD = "<пароль>"
+pnpm run test:smoke
+```
+
+Адрес по умолчанию — <https://maygrace3103-hash.github.io/wardrobe-app/>;
+другой адрес можно передать через `SMOKE_BASE_URL`. Тест не выводит учётные
+данные в журнал, а трассировка Playwright отключена, чтобы пароль не попадал
+в артефакты.
+
 ## Публикация на GitHub Pages
 
-Workflow `.github/workflows/deploy.yml` запускает тесты и сборку при `pull_request`, а при push в `main` дополнительно публикует `dist/` на GitHub Pages.
+Workflow `.github/workflows/deploy.yml` запускает тесты и сборку при `pull_request`, а при push в `main` дополнительно публикует `dist/` на GitHub Pages. После успешного деплоя задача `smoke` прогоняет Playwright-тест по опубликованному адресу (он берётся из `page_url` деплоя) и загружает отчёт как артефакт.
 
 - Адрес проекта: <https://maygrace3103-hash.github.io/wardrobe-app/>.
 - В GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
-- В GitHub: **Settings → Secrets and variables → Actions** добавьте `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`.
+- В GitHub: **Settings → Secrets and variables → Actions** добавьте `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `SMOKE_TEST_EMAIL` и `SMOKE_TEST_PASSWORD`.
 - В Supabase: **Authentication → URL Configuration** добавьте `https://maygrace3103-hash.github.io/wardrobe-app/` в Site URL и Redirect URLs.
 - CI задаёт `VITE_BASE_PATH=/wardrobe-app/`; локальные `pnpm dev` и `pnpm build` используют корень `/`.
 
