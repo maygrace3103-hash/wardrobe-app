@@ -77,6 +77,23 @@ pnpm run preview   # локальный предпросмотр сборки
 
 В CI используйте `pnpm install --frozen-lockfile` и `pnpm run build`.
 
+## Публикация на GitHub Pages
+
+Workflow `.github/workflows/deploy.yml` запускает тесты и сборку при `pull_request`, а при push в `main` дополнительно публикует `dist/` на GitHub Pages.
+
+- Адрес проекта: <https://maygrace3103-hash.github.io/wardrobe-app/>.
+- В GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- В GitHub: **Settings → Secrets and variables → Actions** добавьте `VITE_SUPABASE_URL` и `VITE_SUPABASE_ANON_KEY`.
+- В Supabase: **Authentication → URL Configuration** добавьте `https://maygrace3103-hash.github.io/wardrobe-app/` в Site URL и Redirect URLs.
+- CI задаёт `VITE_BASE_PATH=/wardrobe-app/`; локальные `pnpm dev` и `pnpm build` используют корень `/`.
+
+Локальная проверка production-сборки с подпутем:
+
+```bash
+VITE_BASE_PATH=/wardrobe-app/ pnpm run build
+pnpm run preview
+```
+
 ## Демо-профиль
 
 Кнопка «Быстрый демо-вход» вызывает `signInAnonymously()`. Supabase создаёт

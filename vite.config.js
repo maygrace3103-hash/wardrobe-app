@@ -3,7 +3,15 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 
+// GitHub Pages отдаёт проект по подпути /wardrobe-app/. В CI задаём
+// VITE_BASE_PATH, а локально (dev/build/preview) оставляем корень.
+const basePath = (
+  process.env.VITE_BASE_PATH ||
+  (process.env.GITHUB_ACTIONS ? '/wardrobe-app/' : '/')
+).replace(/\/?$/, '/');
+
 export default defineConfig({
+  base: basePath,
   plugins: [react(), tailwindcss()],
   build: {
     // Один SPA-чанк с React, Radix и иконками обычно около 500 КБ; это нормальный

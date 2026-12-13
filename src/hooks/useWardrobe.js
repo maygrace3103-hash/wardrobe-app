@@ -79,6 +79,12 @@ function clearAuthRedirectParams() {
   window.history.replaceState({}, document.title, window.location.pathname);
 }
 
+function getAuthRedirectUrl() {
+  if (typeof window === 'undefined') return undefined;
+  const baseUrl = import.meta.env.BASE_URL || '/';
+  return new URL(baseUrl, window.location.origin).toString();
+}
+
 export function useWardrobe() {
   const [authUser, setAuthUser] = useState(null);
   const [profile, setProfile] = useState(null);
@@ -239,7 +245,7 @@ export function useWardrobe() {
           name: form.name.trim(),
           gender: form.gender,
         },
-        emailRedirectTo: `${window.location.origin}/`,
+        emailRedirectTo: getAuthRedirectUrl(),
       },
     });
 
@@ -276,7 +282,7 @@ export function useWardrobe() {
 
     const { error } = await supabase.auth.resetPasswordForEmail(
       normalizeEmail(form.email),
-      { redirectTo: `${window.location.origin}/` },
+      { redirectTo: getAuthRedirectUrl() },
     );
 
     if (error) {
