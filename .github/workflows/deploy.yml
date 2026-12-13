@@ -59,6 +59,9 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/configure-pages@v5
 
+      - name: Clean previous build
+        run: rm -rf dist
+
       - name: Build
         run: pnpm run build
         env:
@@ -66,6 +69,21 @@ jobs:
           VITE_BASE_PATH: /wardrobe-app/
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+
+      - name: Verify Pages build output
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          test -f dist/index.html
+          refs=$(grep -o '/wardrobe-app/assets/[^"]*' dist/index.html | sort -u)
+          test -n "$refs"
+          for ref in $refs; do
+            file="dist/${ref#/wardrobe-app/}"
+            if [ ! -f "$file" ]; then
+              echo "::error title=Missing build asset::Файл $ref отсутствует в dist."
+              exit 1
+            fi
+          done
+          echo "Pages assets verified: $(printf '%s\n' "$refs" | wc -l)"
 
       - name: Upload Pages artifact
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

@@ -5,14 +5,21 @@
 // Доступ к данным ограничивают политики RLS из supabase/schema.sql.
 import { createClient } from '@supabase/supabase-js';
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
+// Секреты GitHub Actions иногда приходят с \r\n или завершающим слэшем.
+// URL не должен заканчиваться на «/», иначе Supabase SDK может собрать
+// некорректный адрес вроде //auth/v1. Ключ не должен содержать пробелов.
+const rawSupabaseUrl = import.meta.env.VITE_SUPABASE_URL ?? '';
+const rawSupabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+const supabaseUrl = String(rawSupabaseUrl)
+  .replace(/\s+/g, '')
+  .replace(/\/+$/, '');
+const supabaseAnonKey = String(rawSupabaseAnonKey).replace(/\s+/g, '');
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 if (!isSupabaseConfigured) {
   throw new Error(
-    'Не заданы VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY. Создайте .env.local по образцу .env.example и перезапустите Vite.',
+    'Не заданы VITE_SUPABASE_URL и VITE_SUPABASE_ANON_KEY. Проверьте .env.local и GitHub Secrets; перезапустите Vite или workflow.',
   );
 }
 
