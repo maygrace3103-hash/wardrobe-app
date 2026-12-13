@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus } from 'lucide-react';
-import { CATEGORIES } from '../data/meta.js';
+import { CATEGORIES, getItemSeasons, seasonsOverlap } from '../data/meta.js';
+import { WeatherWidget } from '../components/WeatherWidget.jsx';
 import { ItemCard } from '../components/ItemCard.jsx';
 import { Badge } from '../components/ui/badge.jsx';
 import { Button } from '../components/ui/button.jsx';
@@ -22,29 +23,66 @@ export function WardrobeScreen({
   onRequestCreateCapsule,
 }) {
   const [filter, setFilter] = useState('all');
+  const [weatherPlan, setWeatherPlan] = useState(null);
+
+  // Погодный подбор — необязательный сезонный фильтр поверх гардероба.
+  // «Внесезон» содержит все четыре сезона, поэтому остаётся в любой погоде.
+  const weatherItems = useMemo(() => {
+    if (!weatherPlan?.seasons?.length) return items;
+
+    return items.filter((item) =>
+      seasonsOverlap(getItemSeasons(item), weatherPlan.seasons),
+    );
+  }, [items, weatherPlan]);
 
   const countsByCategory = useMemo(() => {
     const counts = {};
     CATEGORIES.forEach((category) => {
-      counts[category.id] = items.filter((item) => item.category === category.id).length;
+      counts[category.id] = weatherItems.filter(
+        (item) => item.category === category.id,
+      ).length;
     });
     return counts;
-  }, [items]);
+  }, [weatherItems]);
 
   const visibleCategories = CATEGORIES.filter((category) => countsByCategory[category.id] > 0);
-  const activeFilterCount = filter === 'all' ? items.length : countsByCategory[filter] ?? 0;
+  const activeFilterCount =
+    filter === 'all' ? weatherItems.length : countsByCategory[filter] ?? 0;
   const effectiveFilter =
     filter !== 'all' && activeFilterCount === 0 ? 'all' : filter;
   const visibleItems =
     effectiveFilter === 'all'
-      ? items
-      : items.filter((item) => item.category === effectiveFilter);
+      ? weatherItems
+      : weatherItems.filter((item) => item.category === effectiveFilter);
+
+  function handleApplyWeather(plan) {
+    if (!plan?.seasons?.length) return;
+    setWeatherPlan(plan);
+    setFilter('all');
+  }
+
+  function resetWeatherFilter() {
+    setWeatherPlan(null);
+  }
 
   useEffect(() => {
     if (filter !== 'all' && activeFilterCount === 0) {
       setFilter('all');
     }
   }, [filter, activeFilterCount]);
+
+  // Если выбранная вещь не подходит под погодный фильтр, показываем её снова:
+  // панель «С чем носить» не должна ссылаться на скрытую карточку.
+  useEffect(() => {
+    if (!selectedId || !weatherPlan) return;
+    const selected = items.find((item) => item.id === selectedId);
+    if (
+      selected &&
+      !seasonsOverlap(getItemSeasons(selected), weatherPlan.seasons)
+    ) {
+      setWeatherPlan(null);
+    }
+  }, [selectedId, items, weatherPlan]);
 
   // Если вещь выбрана из панели «С чем носить» и активный фильтр её скрывает,
   // возвращаем «Все», чтобы выбранная карточка была видна и подсвечена.
@@ -79,6 +117,25 @@ export function WardrobeScreen({
         )}
       </div>
 
+      <WeatherWidget onApplySeason={handleApplyWeather} />
+
+      {weatherPlan ? (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-full border border-[#E2E1DD] bg-white px-3 py-1.5">
+          <span className="text-[11px] font-normal uppercase tracking-[0.06em] text-[#525866]">
+            Погодный подбор: {weatherPlan.label} · найдено вещей: {weatherItems.length}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-auto px-1.5 py-0.5 text-[11px]"
+            onClick={resetWeatherFilter}
+          >
+            Сбросить
+          </Button>
+        </div>
+      ) : null}
+
       <ToggleGroup
         type="single"
         value={effectiveFilter}
@@ -94,7 +151,7 @@ export function WardrobeScreen({
             variant="secondary"
             className="bg-transparent px-1 py-0 text-current opacity-75"
           >
-            {items.length}
+            {weatherItems.length}
           </Badge>
         </ToggleGroupItem>
 
@@ -139,6 +196,16 @@ export function WardrobeScreen({
           <Button type="button" onClick={onAddItem}>
             <Plus />
             Добавить вещь
+          </Button>
+        </div>
+      ) : weatherPlan && weatherItems.length === 0 ? (
+        <div className="empty-state empty-state--center">
+          <p>
+            Под погоду «{weatherPlan.label}» пока не нашлось вещей. Добавьте
+            подходящую вещь или покажите весь гардероб.
+          </p>
+          <Button type="button" variant="outline" onClick={resetWeatherFilter}>
+            Показать все вещи
           </Button>
         </div>
       ) : (

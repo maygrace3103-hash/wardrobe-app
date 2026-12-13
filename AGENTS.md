@@ -6,7 +6,7 @@
 
 ## Статус
 
-v2.0 реализована 13.12.2026 (переход на Supabase: Auth, Postgres, приватный Storage, RLS; ветка `feat/supabase-auth-rls`). Небезопасный FNV-1a-хеш, хранение пользователей и паролей в `localStorage`, вход по 4-значному коду и имитации Google / Яндекс удалены. Старые данные `localStorage` не мигрируются. Приложение запускается локально: двойной клик по `start.bat` или `pnpm dev` → `http://127.0.0.1:5173/`.
+v2.1 реализована 13.12.2026 (переход на Supabase: Auth, Postgres, приватный Storage, RLS; ветка `feat/weather-outfit-advisor`; добавлен погодный слой Open-Meteo с виджетом на экране гардероба и фильтром «Подобрать под погоду»). Небезопасный FNV-1a-хеш, хранение пользователей и паролей в `localStorage`, вход по 4-значному коду и имитации Google / Яндекс удалены. Старые данные `localStorage` не мигрируются. Приложение запускается локально: двойной клик по `start.bat` или `pnpm dev` → `http://127.0.0.1:5173/`.
 
 ## Что за проект
 
@@ -19,7 +19,7 @@ v2.0 реализована 13.12.2026 (переход на Supabase: Auth, Post
 - Node.js 20.19+ и pnpm 11 (Corepack); npm не используется. Версия пакетного менеджера закреплена в `package.json` (`packageManager`).
 - UI: shadcn/ui (компоненты копируются в `src/components/ui/*.jsx`, без TS) поверх Radix UI + Tailwind CSS v4 (`@tailwindcss/vite`, тема — `@theme` в `src/styles.css`) + `lucide-react` и `@lucide/lab` для интерфейсных иконок. Шрифты: Plus Jakarta Sans для заголовков, кнопок, панели «С чем носить» и списков образов; Unbounded (класс `.font-item-name`, фолбэк `Syne, Outfit`) — на главных карточках гардероба (`15px`, `500`, `tracking-[-0.02em]`), в названии выбранной вещи в шапке панели и в брендовом заголовке экрана входа (`34px`, `500`). Главный акцент — Rhode Navy `#162238` (hover `#0F1829`), мягкие подложки — прохладный `#F0F2F6`, вторичный текст — `#525866`.
 - Утилита `cn()` — `src/lib/utils.js`, алиас `@` → `src` (vite.config.js + jsconfig.json), конфиг shadcn — `components.json`. Используемые ui-компоненты: button, badge, input, label, dialog, popover, checkbox, tabs, toggle-group, select.
-- Логика сочетаемости — `src/outfitEngine.js`, слоты и сборка доски — `src/lib/lookbook.js`, локальный AI-стилист — `src/lib/stylist.js`, сжатие фото — `src/utils/imageUtils.js`.
+- Логика сочетаемости — `src/outfitEngine.js`, слоты и сборка доски — `src/lib/lookbook.js`, локальный AI-стилист — `src/lib/stylist.js`, сжатие фото — `src/utils/imageUtils.js`, погода Open-Meteo — `src/lib/weatherApi.js` и `src/components/WeatherWidget.jsx`.
 
 ## Запуск
 
@@ -68,6 +68,7 @@ pnpm run preview  # предпросмотр собранной версии
 - Активная капсула — `profiles.active_capsule_id`; триггер проверяет, что капсула принадлежит тому же пользователю.
 - Storage bucket `item-photos` приватный, лимит 2 МБ, только JPEG/PNG. Путь `{user_id}/{item_id}.jpg|png`. Политики разрешают доступ только к своей папке. Приложение получает signed URL на 24 часа и удаляет объект при удалении вещи/фото.
 - Старый ключ `wardrobe.v1` не читается и не мигрируется. Единственное, что приложение хранит в `localStorage`, — сессия Supabase SDK (`sb-<ref>-auth-token`). Это нормально для `persistSession: true`; пользователи, пароли и гардероб туда не пишутся.
+- Погода — внешний слой Open-Meteo без ключей: `src/lib/weatherApi.js` получает координаты города и текущую погоду, `WeatherWidget` показывает город, температуру, «ощущается как», ветер, WMO-описание и рекомендацию; кнопка «Подобрать под погоду» фильтрует гардероб по сезонам (`< +5 °C` — winter, `+5…+18 °C` — spring/autumn, `> +18 °C` — summer). Выбранный город и фильтр не сохраняются в Supabase; ошибка Open-Meteo не блокирует остальное приложение.
 - Не читайте `item.season`/`item.color` напрямую: используйте `getItemSeasons`, `getItemColors`, `getItemTones`, `getItemImage` из `src/data/meta.js`. В интерфейсе `item.imageDataUrl` — signed URL, а `item.imagePath` — путь в Storage.
 
 ## Категории и цвета
