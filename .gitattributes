@@ -1,0 +1,12 @@
+# Нормализация переводов строк в репозитории
+* text=auto
+
+# start.bat хранится в CP866 и должен оставаться с CRLF
+*.bat text eol=crlf
+
+# Бинарные файлы
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.zip binary

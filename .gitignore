@@ -1,0 +1,22 @@
+# Зависимости
+node_modules/
+.pnpm-store/
+
+# Сборка и кэш Vite
+dist/
+.vite/
+
+# Локальные переменные окружения (пример можно коммитить)
+.env
+.env.*
+!.env.example
+
+# Временные файлы и архивы
+.tmp-esbuild/
+*.zip
+*.log
+
+# ОС
+.DS_Store
+Thumbs.db
+desktop.ini
