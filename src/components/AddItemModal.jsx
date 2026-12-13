@@ -53,7 +53,9 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
     () => item?.customColor?.hue ?? DEFAULT_CUSTOM_COLOR.hue,
   );
   const [imageDataUrl, setImageDataUrl] = useState(() => getItemImage(item));
+  const [imageRemoved, setImageRemoved] = useState(false);
   const [isProcessingImage, setIsProcessingImage] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [imageError, setImageError] = useState('');
   const [error, setError] = useState('');
   const nameRef = useRef(null);
@@ -108,6 +110,7 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
     try {
       const compressed = await compressImageFile(file);
       setImageDataUrl(compressed);
+      setImageRemoved(false);
     } catch (photoError) {
       setImageError(photoError?.message ?? 'Не удалось загрузить фото');
     } finally {
@@ -115,8 +118,10 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
     }
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+
+    if (isSaving) return;
 
     if (isProcessingImage) {
       setError('Дождитесь окончания обработки фото');
@@ -145,16 +150,34 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
       return;
     }
 
-    onSubmit({
-      name,
-      category,
-      colors,
-      seasons,
-      imageDataUrl,
-      ...(isCustomColor
-        ? { customColor: { name: customName, hue: customHue, style: customStyle } }
-        : {}),
-    });
+    setError('');
+    setIsSaving(true);
+
+    try {
+      // onSubmit ждёт ответа Supabase: сначала фото уходит в Storage,
+      // затем строка в таблицу items. При ошибке форма остаётся заполненной.
+      const result = await onSubmit({
+        name,
+        category,
+        colors,
+        seasons,
+        imageDataUrl,
+        removeImage: imageRemoved,
+        ...(isCustomColor
+          ? { customColor: { name: customName, hue: customHue, style: customStyle } }
+          : {}),
+      });
+
+      if (!result?.ok) {
+        setError(result?.error ?? 'Не удалось сохранить вещь. Попробуйте ещё раз');
+      }
+    } catch (submitError) {
+      setError(
+        submitError?.message ?? 'Не удалось сохранить вещь. Попробуйте ещё раз',
+      );
+    } finally {
+      setIsSaving(false);
+    }
   }
 
   return (
@@ -255,6 +278,7 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
                     className="text-[#525866]"
                     onClick={() => {
                       setImageDataUrl(null);
+                      setImageRemoved(true);
                       setImageError('');
                     }}
                   >
@@ -264,6 +288,8 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
                 <p className="field-hint field-hint--calm">
                   Поддерживаются JPG, PNG и WebP. Для эффекта коллажа в
                   Конструкторе нужно загрузить уже вырезанное фото без фона (PNG).
+                  Фото сжимается в браузере и загружается в приватное хранилище
+                  Supabase при сохранении.
                 </p>
               </div>
             </div>
@@ -405,12 +431,31 @@ export function AddItemModal({ item = null, onClose, onSubmit }) {
             </p>
           ) : null}
 
+          {isSaving ? (
+            <p
+              className="flex items-center gap-2 text-sm text-[#525866]"
+              role="status"
+            >
+              <Loader2 className="size-4 animate-spin" />
+              Загружаем фото и сохраняем на сервере…
+            </p>
+          ) : null}
+
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={isSaving}
+            >
               Отмена
             </Button>
-            <Button type="submit" disabled={isProcessingImage}>
-              {isEditing ? 'Сохранить изменения' : 'Добавить вещь'}
+            <Button type="submit" disabled={isProcessingImage || isSaving}>
+              {isSaving
+                ? 'Сохраняем…'
+                : isEditing
+                  ? 'Сохранить изменения'
+                  : 'Добавить вещь'}
             </Button>
           </DialogFooter>
         </form>

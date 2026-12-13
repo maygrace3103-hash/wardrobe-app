@@ -139,7 +139,7 @@ export function CapsuleScreen({
     onSelectCapsule(capsuleId);
   }
 
-  function handleCreate(event) {
+  async function handleCreate(event) {
     event.preventDefault();
     const name = newName.trim();
 
@@ -156,7 +156,12 @@ export function CapsuleScreen({
       return;
     }
 
-    onCreateCapsule(name);
+    const result = await onCreateCapsule(name);
+    if (!result?.ok) {
+      setCreateError(result?.error ?? 'Не удалось создать капсулу');
+      return;
+    }
+
     setNewName('');
     setCreateError('');
     setIsCreating(false);
@@ -189,6 +194,7 @@ export function CapsuleScreen({
           }}
           placeholder="Название капсулы"
           aria-label="Название новой капсулы"
+          maxLength={60}
           className="h-8 w-44 rounded-full text-sm"
         />
         <Button type="submit" size="sm">

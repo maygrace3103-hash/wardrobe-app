@@ -29,6 +29,9 @@ function loadImage(source) {
   return new Promise((resolve, reject) => {
     const image = new Image();
     image.decoding = 'async';
+    // Signed URL из Supabase Storage — другой origin. CORS нужен, чтобы
+    // проверить alpha каналом canvas, не «отравляя» его.
+    if (/^https?:/i.test(String(source))) image.crossOrigin = 'anonymous';
     image.onload = () => resolve(image);
     image.onerror = () => reject(new Error('Не удалось открыть изображение'));
     image.src = source;

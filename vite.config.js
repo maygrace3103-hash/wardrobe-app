@@ -7,8 +7,15 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     // Один SPA-чанк с React, Radix и иконками обычно около 500 КБ; это нормальный
-    // размер для локального демо, поэтому предупреждение поднимаем до 600 КБ.
-    chunkSizeWarningLimit: 600,
+    // размер для локального демо. Supabase вынесен в отдельный vendor-чанк.
+    chunkSizeWarningLimit: 650,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          supabase: ['@supabase/supabase-js'],
+        },
+      },
+    },
   },
   resolve: {
     alias: {

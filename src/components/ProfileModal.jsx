@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { Camera, Check, Mail, ShieldCheck } from 'lucide-react';
 import { getItemImage } from '../data/meta.js';
 import { GENDERS, getProviderLabel } from '../lib/auth.js';
-import { getStorageUsage } from '../lib/storage.js';
 import { Button } from './ui/button.jsx';
 import {
   Dialog,
@@ -14,16 +13,6 @@ import {
 import { Input } from './ui/input.jsx';
 import { Label } from './ui/label.jsx';
 import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group.jsx';
-
-const STORAGE_QUOTA_BYTES = 5 * 1024 * 1024;
-
-function formatBytes(bytes) {
-  if (bytes < 1024) return `${bytes} Б`;
-  if (bytes < 1024 * 1024) {
-    return `${(bytes / 1024).toFixed(1).replace('.', ',')} КБ`;
-  }
-  return `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} МБ`;
-}
 
 function formatMemberSince(value) {
   const date = new Date(value);
@@ -40,27 +29,33 @@ export function ProfileModal({ user, items, capsules, onSave, onClose }) {
   const [name, setName] = useState(user.name);
   const [gender, setGender] = useState(user.gender);
   const [error, setError] = useState('');
-  const [usage] = useState(() => getStorageUsage());
+  const [isSaving, setIsSaving] = useState(false);
   const nameRef = useRef(null);
 
   const photoCount = items.filter((item) => Boolean(getItemImage(item))).length;
-  const storagePercent = Math.min(
-    100,
-    Math.round((usage.bytes / STORAGE_QUOTA_BYTES) * 1000) / 10,
-  );
   const initial = user.name.trim().charAt(0).toUpperCase() || '?';
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
+    if (isSaving) return;
 
-    const result = onSave({ name, gender });
-    if (!result?.ok) {
-      setError(result?.error ?? 'Не удалось сохранить профиль');
-      nameRef.current?.focus();
-      return;
+    setError('');
+    setIsSaving(true);
+
+    try {
+      const result = await onSave({ name, gender });
+      if (!result?.ok) {
+        setError(result?.error ?? 'Не удалось сохранить профиль');
+        nameRef.current?.focus();
+        return;
+      }
+
+      onClose();
+    } catch (submitError) {
+      setError(submitError?.message ?? 'Не удалось сохранить профиль');
+    } finally {
+      setIsSaving(false);
     }
-
-    onClose();
   }
 
   return (
@@ -81,7 +76,9 @@ export function ProfileModal({ user, items, capsules, onSave, onClose }) {
             <p className="profile-hero__name">{user.name}</p>
             <p className="profile-hero__email">
               <Mail className="size-3.5" />
-              <span className="truncate">{user.email}</span>
+              <span className="truncate">
+                {user.email || 'Анонимный демо-профиль без email'}
+              </span>
             </p>
           </div>
           <span className="profile-hero__provider">
@@ -109,7 +106,7 @@ export function ProfileModal({ user, items, capsules, onSave, onClose }) {
             <Label>Пол</Label>
             <ToggleGroup
               type="single"
-              value={gender}
+              value={gender ?? ''}
               onValueChange={(value) => {
                 if (value) {
                   setGender(value);
@@ -141,12 +138,17 @@ export function ProfileModal({ user, items, capsules, onSave, onClose }) {
           ) : null}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              disabled={isSaving}
+            >
               Отмена
             </Button>
-            <Button type="submit">
+            <Button type="submit" disabled={isSaving}>
               <Check />
-              Сохранить
+              {isSaving ? 'Сохраняем…' : 'Сохранить'}
             </Button>
           </DialogFooter>
         </form>
@@ -175,22 +177,14 @@ export function ProfileModal({ user, items, capsules, onSave, onClose }) {
                 с фото
               </span>
             </div>
-            <div className="profile-stat">
-              <span className="profile-stat__value">{formatBytes(usage.bytes)}</span>
-              <span className="profile-stat__label">в localStorage</span>
-            </div>
           </div>
 
-          <div className="profile-storage">
-            <div className="profile-storage__bar" aria-hidden="true">
-              <span style={{ width: `${Math.max(storagePercent, 1.5)}%` }} />
-            </div>
-            <p className="profile-storage__note">
-              <ShieldCheck className="size-3.5" />
-              Занято {storagePercent.toString().replace('.', ',')}% от ~5 МБ браузерного
-              хранилища
-            </p>
-          </div>
+          <p className="mt-4 flex items-start gap-2 text-xs leading-snug text-[#525866]">
+            <ShieldCheck className="mt-0.5 size-3.5 shrink-0" />
+            Профиль, вещи и капсулы хранятся в Supabase. Фотографии лежат в
+            приватном Storage bucket item-photos и открываются по временным
+            signed URL.
+          </p>
         </section>
       </DialogContent>
     </Dialog>

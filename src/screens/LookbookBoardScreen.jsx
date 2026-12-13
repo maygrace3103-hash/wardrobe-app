@@ -140,12 +140,17 @@ function outfitItems(outfit) {
   return OUTFIT_SLOT_ORDER.map((slot) => outfit.slots?.[slot]).filter(Boolean);
 }
 
-function useImageTransparency(image) {
+function useImageTransparency(image, knownTransparent = false) {
   const [transparent, setTransparent] = useState(() =>
-    image ? image.startsWith('data:image/png') : false,
+    knownTransparent || (image ? image.startsWith('data:image/png') : false),
   );
 
   useEffect(() => {
+    if (knownTransparent) {
+      setTransparent(true);
+      return undefined;
+    }
+
     if (!image) {
       setTransparent(false);
       return undefined;
@@ -163,7 +168,7 @@ function useImageTransparency(image) {
     return () => {
       active = false;
     };
-  }, [image]);
+  }, [image, knownTransparent]);
 
   return transparent;
 }
@@ -181,7 +186,7 @@ function LookbookCutout({
 }) {
   const { slot, item } = entry;
   const image = safeItemImage(item);
-  const transparent = useImageTransparency(image);
+  const transparent = useImageTransparency(image, Boolean(item.imageHasAlpha));
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {

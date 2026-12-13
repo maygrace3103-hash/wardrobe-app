@@ -327,7 +327,7 @@ export function getCommonSeasons(items) {
   }, lists[0]);
 }
 
-// Нормализация для чтения старых записей localStorage и seed.
+// Нормализация для чтения seed и старых форм вещи.
 export function normalizeItemSeasons(raw) {
   const source = Array.isArray(raw?.seasons)
     ? raw.seasons

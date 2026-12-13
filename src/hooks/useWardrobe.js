@@ -1,37 +1,45 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   COLOR_MAP,
   CUSTOM_COLOR_ID,
   SEASON_MAP,
 } from '../data/meta.js';
+import { supabase } from '../lib/supabase.js';
 import {
-  createId,
-  createInitialStore,
-  DEMO_USER_ID,
-  ensureDemoProfile,
-  readStore,
-  resetUserToDemo,
-  writeStore,
-} from '../lib/storage.js';
+  createSignedUrl,
+  deleteAllUserCapsules,
+  deleteAllUserItems,
+  deleteCapsuleItem,
+  deleteCapsuleRow,
+  deleteItemRow,
+  humanizeSupabaseError,
+  insertCapsule,
+  insertCapsuleItem,
+  insertItemRow,
+  loadCapsules,
+  loadItems,
+  loadWardrobeData,
+  mapItemRow,
+  removeItemPhoto,
+  removeItemPhotos,
+  replaceCapsuleItems,
+  saveActiveCapsule,
+  seedDemoItems,
+  updateItemRow,
+  updateProfileRow,
+  uploadItemPhoto,
+} from '../lib/wardrobeApi.js';
 import {
-  createEmailCode,
-  hashPassword,
   normalizeEmail,
-  PROVIDER_CODE,
+  PROVIDER_ANONYMOUS,
   PROVIDER_EMAIL,
-  PROVIDER_GOOGLE,
-  PROVIDER_YANDEX,
-  suggestNameFromEmail,
-  validateCode,
   validateEmail,
   validateLogin,
+  validateNewPassword,
   validateProfile,
   validateRegistration,
 } from '../lib/auth.js';
 
-// Один хук держит весь persisted-срез: сессию, пользователей, вещи и капсулы.
-// Благодаря этому запись в localStorage всегда атомарна, а смена пользователя
-// не оставляет «чужих» вещей в состоянии интерфейса.
 function normalizeItemFields(form) {
   const colors = [...new Set(form.colors ?? [])].filter(
     (colorId) => colorId === CUSTOM_COLOR_ID || Boolean(COLOR_MAP[colorId]),
@@ -49,44 +57,143 @@ function normalizeItemFields(form) {
       : null;
 
   return {
-    name: form.name.trim(),
+    name: String(form.name ?? '').trim(),
     category: form.category,
     colors,
     seasons,
-    imageDataUrl:
-      typeof form.imageDataUrl === 'string' && form.imageDataUrl ? form.imageDataUrl : null,
     customColor,
+    imageDataUrl:
+      typeof form.imageDataUrl === 'string' && form.imageDataUrl
+        ? form.imageDataUrl
+        : null,
+    removeImage: Boolean(form.removeImage),
   };
 }
 
+function validationError(message, field = null) {
+  return { ok: false, field, error: message };
+}
+
+function clearAuthRedirectParams() {
+  if (typeof window === 'undefined') return;
+  window.history.replaceState({}, document.title, window.location.pathname);
+}
+
 export function useWardrobe() {
-  const [store, setStore] = useState(() => readStore() ?? createInitialStore());
+  const [authUser, setAuthUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [items, setItems] = useState([]);
+  const [capsules, setCapsules] = useState([]);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [isDataLoading, setIsDataLoading] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [passwordRecovery, setPasswordRecovery] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const source = `${window.location.search}${window.location.hash}`;
+    return /[?#&]type=recovery(?:&|$)/.test(source);
+  });
+  const [notice, setNotice] = useState(null);
 
+  const loadSeq = useRef(0);
+  const noticeTimer = useRef(null);
+
+  const pushNotice = useCallback((text, type = 'success') => {
+    setNotice({ text, type, id: Date.now() });
+    if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    noticeTimer.current = setTimeout(() => setNotice(null), 4200);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (noticeTimer.current) clearTimeout(noticeTimer.current);
+    },
+    [],
+  );
+
+  const loadWardrobe = useCallback(async (user) => {
+    const seq = loadSeq.current + 1;
+    loadSeq.current = seq;
+    setIsDataLoading(true);
+    setLoadError('');
+
+    try {
+      const data = await loadWardrobeData(user);
+      if (loadSeq.current !== seq) return;
+
+      setProfile(data.profile);
+      setItems(data.items);
+      setCapsules(data.capsules);
+    } catch (error) {
+      if (loadSeq.current !== seq) return;
+      console.warn('Не удалось загрузить гардероб из Supabase:', error);
+      setLoadError(humanizeSupabaseError(error));
+    } finally {
+      if (loadSeq.current === seq) setIsDataLoading(false);
+    }
+  }, []);
+
+  // Единственная подписка на Supabase Auth: она же держит сессию после F5,
+  // потому что клиент создан с persistSession: true.
   useEffect(() => {
-    writeStore(store);
-  }, [store]);
+    let active = true;
 
-  const currentUser = useMemo(() => {
-    if (!store.session) return null;
-    return store.users.find((user) => user.id === store.session.userId) ?? null;
-  }, [store.session, store.users]);
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
 
-  const userId = currentUser?.id ?? null;
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecovery(true);
+        if (session?.user) setAuthUser(session.user);
+        setIsAuthLoading(false);
+        return;
+      }
 
-  const items = useMemo(
-    () => (userId ? store.items.filter((item) => item.userId === userId) : []),
-    [store.items, userId],
-  );
+      if (event === 'SIGNED_OUT') {
+        loadSeq.current += 1;
+        setAuthUser(null);
+        setProfile(null);
+        setItems([]);
+        setCapsules([]);
+        setLoadError('');
+        setIsDataLoading(false);
+        setIsAuthLoading(false);
+        return;
+      }
 
-  const capsules = useMemo(
-    () => (userId ? store.capsules.filter((capsule) => capsule.userId === userId) : []),
-    [store.capsules, userId],
-  );
+      if (session?.user) {
+        setAuthUser(session.user);
+        setIsAuthLoading(false);
 
-  const activeCapsuleId = userId ? (store.activeCapsuleByUser[userId] ?? null) : null;
+        if (event === 'INITIAL_SESSION' || event === 'SIGNED_IN') {
+          loadWardrobe(session.user);
+        }
+        return;
+      }
+
+      setAuthUser(null);
+      setIsAuthLoading(false);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [loadWardrobe]);
+
+  const reload = useCallback(() => {
+    if (authUser) loadWardrobe(authUser);
+  }, [authUser, loadWardrobe]);
+
+  const currentUser = useMemo(() => profile, [profile]);
+
+  const activeCapsuleId = profile?.activeCapsuleId ?? null;
 
   const activeCapsule = useMemo(
-    () => capsules.find((capsule) => capsule.id === activeCapsuleId) ?? capsules[0] ?? null,
+    () =>
+      capsules.find((capsule) => capsule.id === activeCapsuleId) ??
+      capsules[0] ??
+      null,
     [capsules, activeCapsuleId],
   );
 
@@ -99,244 +206,144 @@ export function useWardrobe() {
 
   // ---------- Авторизация ----------
 
-  const register = useCallback(
-    (form) => {
-      const validation = validateRegistration(form);
-      if (!validation.ok) return validation;
+  const login = useCallback(async (form) => {
+    const validation = validateLogin(form);
+    if (!validation.ok) return validation;
 
-      const email = normalizeEmail(form.email);
-      if (store.users.some((user) => normalizeEmail(user.email) === email)) {
-        return {
-          ok: false,
-          field: 'email',
-          error: 'Пользователь с таким email уже зарегистрирован',
-        };
-      }
-
-      const user = {
-        id: createId('user'),
-        name: form.name.trim(),
-        email,
-        passwordHash: hashPassword(email, form.password),
-        provider: PROVIDER_EMAIL,
-        gender: form.gender,
-        isDemo: false,
-        createdAt: new Date().toISOString(),
-      };
-
-      setStore((current) => ({
-        ...current,
-        users: [...current.users, user],
-        session: { userId: user.id, startedAt: new Date().toISOString() },
-        activeCapsuleByUser: { ...current.activeCapsuleByUser, [user.id]: null },
-      }));
-
-      return { ok: true, user };
-    },
-    [store.users],
-  );
-
-  const login = useCallback(
-    (form) => {
-      const validation = validateLogin(form);
-      if (!validation.ok) return validation;
-
-      const email = normalizeEmail(form.email);
-      const user = store.users.find((candidate) => normalizeEmail(candidate.email) === email);
-
-      if (!user || user.passwordHash !== hashPassword(email, form.password)) {
-        return { ok: false, field: 'password', error: 'Неверный email или пароль' };
-      }
-
-      setStore((current) => ({
-        ...current,
-        session: { userId: user.id, startedAt: new Date().toISOString() },
-      }));
-
-      return { ok: true, user };
-    },
-    [store.users],
-  );
-
-  const demoLogin = useCallback(() => {
-    setStore((current) => {
-      const withDemo = ensureDemoProfile(current);
-      return {
-        ...withDemo,
-        session: { userId: DEMO_USER_ID, startedAt: new Date().toISOString() },
-      };
+    const { error } = await supabase.auth.signInWithPassword({
+      email: normalizeEmail(form.email),
+      password: form.password,
     });
 
-    return { ok: true, userId: DEMO_USER_ID };
+    if (error) {
+      return validationError(
+        humanizeSupabaseError(error),
+        /email/i.test(error.message) ? 'email' : 'password',
+      );
+    }
+
+    return { ok: true };
   }, []);
 
-  // Имитация отправки письма: код генерируется здесь, но никуда не уходит
-  // и не сохраняется в localStorage. AuthScreen показывает его для проверки.
-  const requestEmailCode = useCallback(
-    (form) => {
-      const validation = validateEmail(form?.email);
-      if (!validation.ok) return validation;
+  const register = useCallback(async (form) => {
+    const validation = validateRegistration(form);
+    if (!validation.ok) return validation;
 
-      const email = normalizeEmail(form.email);
-      const existing = store.users.find(
-        (candidate) => normalizeEmail(candidate.email) === email,
+    const email = normalizeEmail(form.email);
+
+    const { data, error } = await supabase.auth.signUp({
+      email,
+      password: form.password,
+      options: {
+        data: {
+          name: form.name.trim(),
+          gender: form.gender,
+        },
+        emailRedirectTo: `${window.location.origin}/`,
+      },
+    });
+
+    if (error) {
+      return validationError(
+        humanizeSupabaseError(error),
+        /email|registered/i.test(error.message) ? 'email' : 'password',
       );
+    }
 
+    // Supabase не раскрывает существование аккаунта и возвращает пользователя
+    // с пустым списком identities.
+    if (Array.isArray(data.user?.identities) && data.user.identities.length === 0) {
+      return validationError(
+        'Пользователь с таким email уже зарегистрирован',
+        'email',
+      );
+    }
+
+    if (!data.session) {
       return {
         ok: true,
+        needsConfirmation: true,
         email,
-        code: createEmailCode(),
-        isNewUser: !existing,
-        suggestedName: existing?.name ?? suggestNameFromEmail(email),
       };
-    },
-    [store.users],
-  );
+    }
 
-  const loginWithCode = useCallback(
-    ({ email, expectedEmail, code, expectedCode, name, gender }) => {
-      const emailValidation = validateEmail(email);
-      if (!emailValidation.ok) return emailValidation;
-
-      if (!expectedEmail || normalizeEmail(expectedEmail) !== normalizeEmail(email)) {
-        return {
-          ok: false,
-          field: 'email',
-          error: 'Запросите новый код для этого email',
-        };
-      }
-
-      if (!expectedCode) {
-        return { ok: false, field: 'code', error: 'Сначала запросите код' };
-      }
-
-      const codeValidation = validateCode(code);
-      if (!codeValidation.ok) return codeValidation;
-
-      if (String(code) !== String(expectedCode)) {
-        return { ok: false, field: 'code', error: 'Неверный код. Проверьте 4 цифры' };
-      }
-
-      const normalizedEmail = normalizeEmail(email);
-      const existing = store.users.find(
-        (candidate) => normalizeEmail(candidate.email) === normalizedEmail,
-      );
-
-      if (existing) {
-        setStore((current) => ({
-          ...current,
-          session: { userId: existing.id, startedAt: new Date().toISOString() },
-        }));
-        return { ok: true, user: existing, isNewUser: false };
-      }
-
-      const profile = validateProfile({ name, gender });
-      if (!profile.ok) return profile;
-
-      const user = {
-        id: createId('user'),
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash: null,
-        provider: PROVIDER_CODE,
-        gender,
-        isDemo: false,
-        createdAt: new Date().toISOString(),
-      };
-
-      setStore((current) => ({
-        ...current,
-        users: [...current.users, user],
-        session: { userId: user.id, startedAt: new Date().toISOString() },
-        activeCapsuleByUser: { ...current.activeCapsuleByUser, [user.id]: null },
-      }));
-
-      return { ok: true, user, isNewUser: true };
-    },
-    [store.users],
-  );
-
-  // Имитация OAuth: готовый профиль, существующий email или новый аккаунт
-  // с введёнными email, именем и полом.
-  const loginWithProvider = useCallback(
-    ({ provider, userId: providerUserId, email, name, gender }) => {
-      if (provider !== PROVIDER_GOOGLE && provider !== PROVIDER_YANDEX) {
-        return { ok: false, error: 'Неизвестный провайдер' };
-      }
-
-      if (providerUserId) {
-        const existing = store.users.find(
-          (candidate) => candidate.id === providerUserId && candidate.provider === provider,
-        );
-
-        if (!existing) {
-          return { ok: false, error: 'Профиль провайдера не найден' };
-        }
-
-        setStore((current) => ({
-          ...current,
-          session: { userId: existing.id, startedAt: new Date().toISOString() },
-        }));
-        return { ok: true, user: existing, isNewUser: false };
-      }
-
-      const emailValidation = validateEmail(email);
-      if (!emailValidation.ok) return emailValidation;
-
-      const normalizedEmail = normalizeEmail(email);
-      const existing = store.users.find(
-        (candidate) => normalizeEmail(candidate.email) === normalizedEmail,
-      );
-
-      // Email уже сохранён в localStorage — входим без имени и пола.
-      if (existing) {
-        setStore((current) => ({
-          ...current,
-          session: { userId: existing.id, startedAt: new Date().toISOString() },
-        }));
-        return { ok: true, user: existing, isNewUser: false };
-      }
-
-      // Новый email: экран показывает имя и пол, профиль создаётся вторым шагом.
-      if (!String(name ?? '').trim() || (gender !== 'woman' && gender !== 'man')) {
-        return { ok: false, needsProfile: true, email: normalizedEmail };
-      }
-
-      const profile = validateProfile({ name, gender });
-      if (!profile.ok) return profile;
-
-      const user = {
-        id: createId('user'),
-        name: name.trim(),
-        email: normalizedEmail,
-        passwordHash: null,
-        provider,
-        gender,
-        isDemo: false,
-        createdAt: new Date().toISOString(),
-      };
-
-      setStore((current) => ({
-        ...current,
-        users: [...current.users, user],
-        session: { userId: user.id, startedAt: new Date().toISOString() },
-        activeCapsuleByUser: { ...current.activeCapsuleByUser, [user.id]: null },
-      }));
-
-      return { ok: true, user, isNewUser: true };
-    },
-    [store.users],
-  );
-
-  const logout = useCallback(() => {
-    setStore((current) => ({ ...current, session: null }));
+    return { ok: true };
   }, []);
 
-  // Личный кабинет: имя и пол меняются у текущего профиля. Пол виден в шапке,
-  // поэтому изменение сразу обновляет currentUser.
+  const resetPassword = useCallback(async (form) => {
+    const validation = validateEmail(form?.email);
+    if (!validation.ok) return validation;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(
+      normalizeEmail(form.email),
+      { redirectTo: `${window.location.origin}/` },
+    );
+
+    if (error) {
+      return validationError(
+        humanizeSupabaseError(error),
+        /email/i.test(error.message) ? 'email' : null,
+      );
+    }
+
+    return { ok: true };
+  }, []);
+
+  const updatePassword = useCallback(
+    async (form) => {
+      const validation = validateNewPassword(form);
+      if (!validation.ok) return validation;
+
+      const { error } = await supabase.auth.updateUser({
+        password: form.password,
+      });
+
+      if (error) {
+        return validationError(
+          humanizeSupabaseError(error),
+          /password/i.test(error.message) ? 'password' : null,
+        );
+      }
+
+      setPasswordRecovery(false);
+      clearAuthRedirectParams();
+      pushNotice('Новый пароль сохранён');
+      return { ok: true };
+    },
+    [pushNotice],
+  );
+
+  const cancelPasswordRecovery = useCallback(async () => {
+    setPasswordRecovery(false);
+    clearAuthRedirectParams();
+    await supabase.auth.signOut();
+  }, []);
+
+  const demoLogin = useCallback(async () => {
+    const { error } = await supabase.auth.signInAnonymously({
+      options: { data: { name: 'Анна', gender: 'woman' } },
+    });
+
+    if (error) {
+      return validationError(humanizeSupabaseError(error));
+    }
+
+    return { ok: true };
+  }, []);
+
+  const logout = useCallback(async () => {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      pushNotice(humanizeSupabaseError(error), 'error');
+      return { ok: false, error: humanizeSupabaseError(error) };
+    }
+    return { ok: true };
+  }, [pushNotice]);
+
+  // Личный кабинет: имя и пол живут в public.profiles и сразу влияют на шапку.
   const updateProfile = useCallback(
-    (form) => {
-      if (!userId) return { ok: false, error: 'Профиль не найден' };
+    async (form) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
       const validation = validateProfile(form);
       if (!validation.ok) return validation;
@@ -344,246 +351,462 @@ export function useWardrobe() {
       const name = form.name.trim();
       const gender = form.gender;
 
-      setStore((current) => ({
-        ...current,
-        users: current.users.map((user) =>
-          user.id === userId ? { ...user, name, gender } : user,
-        ),
-      }));
+      try {
+        const row = await updateProfileRow(authUser.id, { name, gender });
+        setProfile((current) =>
+          current ? { ...current, name: row.name, gender: row.gender } : current,
+        );
 
-      return { ok: true };
+        // Дублируем имя в metadata Auth, чтобы оно было доступно при
+        // восстановлении профиля и в письмах Supabase.
+        supabase.auth
+          .updateUser({ data: { name, gender } })
+          .catch((error) =>
+            console.warn('Не удалось обновить metadata Auth:', error),
+          );
+
+        pushNotice('Профиль обновлён');
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, pushNotice],
   );
 
   // ---------- Вещи ----------
 
   const addItem = useCallback(
-    (form) => {
-      if (!userId) return null;
+    async (form) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
       const fields = normalizeItemFields(form);
-      const item = {
-        id: createId('item'),
-        userId,
-        ...fields,
-        createdAt: new Date().toISOString(),
-      };
+      if (!fields.name) return validationError('Введите название вещи', 'name');
+      if (fields.colors.length === 0) {
+        return validationError('Выберите хотя бы один цвет');
+      }
+      if (fields.seasons.length === 0) {
+        return validationError('Выберите хотя бы один сезон');
+      }
 
-      if (!fields.customColor) delete item.customColor;
+      const itemId = crypto.randomUUID();
+      let uploaded = null;
 
-      setStore((current) => ({ ...current, items: [...current.items, item] }));
-      return item;
+      try {
+        if (fields.imageDataUrl) {
+          uploaded = await uploadItemPhoto(
+            authUser.id,
+            itemId,
+            fields.imageDataUrl,
+          );
+        }
+
+        let row;
+        try {
+          row = await insertItemRow({
+            id: itemId,
+            user_id: authUser.id,
+            name: fields.name,
+            category: fields.category,
+            colors: fields.colors,
+            seasons: fields.seasons,
+            custom_color: fields.customColor,
+            image_path: uploaded?.path ?? null,
+            image_has_alpha: uploaded?.hasAlpha ?? false,
+          });
+        } catch (error) {
+          if (uploaded?.path) {
+            await removeItemPhoto(uploaded.path).catch(() => {});
+          }
+          throw error;
+        }
+
+        let signedUrl = null;
+        if (uploaded?.path) {
+          try {
+            signedUrl = await createSignedUrl(uploaded.path);
+          } catch (error) {
+            console.warn('Не удалось получить ссылку на фото:', error);
+          }
+        }
+
+        const item = mapItemRow(row, signedUrl);
+        setItems((current) => [...current, item]);
+        pushNotice(`Вещь «${fields.name}» сохранена`);
+        return { ok: true, item };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, pushNotice],
   );
 
-  // Редактирование существующей вещи: меняются название, категория, сезоны,
-  // цвета, свой цвет и фото. id, владелец и createdAt сохраняются, поэтому
-  // вещь остаётся на месте в гардеробе и во всех капсулах.
   const updateItem = useCallback(
-    (itemId, form) => {
-      if (!userId) return null;
+    async (itemId, form) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      const existing = store.items.find(
-        (item) => item.id === itemId && item.userId === userId,
-      );
-      if (!existing) return null;
+      const existing = items.find((item) => item.id === itemId);
+      if (!existing) return validationError('Вещь не найдена');
 
       const fields = normalizeItemFields(form);
-      const updated = {
-        id: existing.id,
-        userId: existing.userId,
-        name: fields.name,
-        category: fields.category,
-        colors: fields.colors,
-        seasons: fields.seasons,
-        imageDataUrl: fields.imageDataUrl,
-        createdAt: existing.createdAt,
-      };
+      if (!fields.name) return validationError('Введите название вещи', 'name');
+      if (fields.colors.length === 0) {
+        return validationError('Выберите хотя бы один цвет');
+      }
+      if (fields.seasons.length === 0) {
+        return validationError('Выберите хотя бы один сезон');
+      }
 
-      if (fields.customColor) updated.customColor = fields.customColor;
+      let nextPath = existing.imagePath ?? null;
+      let nextAlpha = existing.imageHasAlpha ?? false;
+      let nextSignedUrl = existing.imageDataUrl ?? null;
+      let oldPathToDelete = null;
+      let newlyUploadedPath = null;
 
-      setStore((current) => ({
-        ...current,
-        items: current.items.map((item) => (item.id === itemId ? updated : item)),
-      }));
+      try {
+        const submittedImage = fields.imageDataUrl;
 
-      return updated;
+        if (submittedImage && submittedImage.startsWith('data:')) {
+          const uploaded = await uploadItemPhoto(
+            authUser.id,
+            itemId,
+            submittedImage,
+          );
+          newlyUploadedPath = uploaded.path;
+          nextPath = uploaded.path;
+          nextAlpha = uploaded.hasAlpha;
+          nextSignedUrl = null;
+
+          if (existing.imagePath && existing.imagePath !== uploaded.path) {
+            oldPathToDelete = existing.imagePath;
+          }
+        } else if (fields.removeImage) {
+          nextPath = null;
+          nextAlpha = false;
+          nextSignedUrl = null;
+          oldPathToDelete = existing.imagePath ?? null;
+        }
+
+        const row = await updateItemRow(authUser.id, itemId, {
+          name: fields.name,
+          category: fields.category,
+          colors: fields.colors,
+          seasons: fields.seasons,
+          custom_color: fields.customColor,
+          image_path: nextPath,
+          image_has_alpha: nextAlpha,
+        });
+
+        if (nextPath && !nextSignedUrl) {
+          try {
+            nextSignedUrl = await createSignedUrl(nextPath);
+          } catch (error) {
+            console.warn('Не удалось получить ссылку на фото:', error);
+          }
+        }
+
+        if (oldPathToDelete) {
+          await removeItemPhoto(oldPathToDelete).catch((error) =>
+            console.warn('Не удалось удалить старое фото:', error),
+          );
+        }
+
+        const item = mapItemRow(row, nextSignedUrl);
+        setItems((current) =>
+          current.map((entry) => (entry.id === itemId ? item : entry)),
+        );
+        pushNotice(`Изменения вещи «${fields.name}» сохранены`);
+        return { ok: true, item };
+      } catch (error) {
+        if (newlyUploadedPath && newlyUploadedPath !== existing.imagePath) {
+          await removeItemPhoto(newlyUploadedPath).catch(() => {});
+        }
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [store.items, userId],
+    [authUser, items, pushNotice],
   );
 
-  // Удаление вещи убирает её из гардероба и из всех капсул этого пользователя.
   const removeItem = useCallback(
-    (itemId) => {
-      if (!userId) return;
+    async (itemId) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      setStore((current) => ({
-        ...current,
-        items: current.items.filter(
-          (item) => !(item.id === itemId && item.userId === userId),
-        ),
-        capsules: current.capsules.map((capsule) =>
-          capsule.userId === userId
-            ? { ...capsule, itemIds: capsule.itemIds.filter((id) => id !== itemId) }
-            : capsule,
-        ),
-      }));
+      const item = items.find((entry) => entry.id === itemId);
+      if (!item) return validationError('Вещь не найдена');
+
+      try {
+        if (item.imagePath) {
+          await removeItemPhoto(item.imagePath).catch((error) =>
+            console.warn('Не удалось удалить фото из Storage:', error),
+          );
+        }
+
+        await deleteItemRow(authUser.id, itemId);
+
+        setItems((current) => current.filter((entry) => entry.id !== itemId));
+        setCapsules((current) =>
+          current.map((capsule) => ({
+            ...capsule,
+            itemIds: capsule.itemIds.filter((id) => id !== itemId),
+          })),
+        );
+        pushNotice(`Вещь «${item.name}» удалена`);
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, items, pushNotice],
   );
 
   // ---------- Капсулы ----------
 
   const toggleItemInCapsule = useCallback(
-    (itemId, capsuleId) => {
-      if (!userId) return;
+    async (itemId, capsuleId) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      setStore((current) => ({
-        ...current,
-        capsules: current.capsules.map((capsule) => {
-          if (capsule.id !== capsuleId || capsule.userId !== userId) return capsule;
+      const capsule = capsules.find((entry) => entry.id === capsuleId);
+      if (!capsule) return validationError('Капсула не найдена');
 
-          const hasItem = capsule.itemIds.includes(itemId);
-          return {
-            ...capsule,
-            itemIds: hasItem
-              ? capsule.itemIds.filter((id) => id !== itemId)
-              : [...capsule.itemIds, itemId],
-          };
-        }),
-      }));
+      const hasItem = capsule.itemIds.includes(itemId);
+
+      try {
+        if (hasItem) {
+          await deleteCapsuleItem(capsuleId, itemId);
+        } else {
+          await insertCapsuleItem(capsuleId, itemId, capsule.itemIds.length);
+        }
+
+        setCapsules((current) =>
+          current.map((entry) => {
+            if (entry.id !== capsuleId) return entry;
+            return {
+              ...entry,
+              itemIds: hasItem
+                ? entry.itemIds.filter((id) => id !== itemId)
+                : [...entry.itemIds, itemId],
+            };
+          }),
+        );
+
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, capsules, pushNotice],
   );
 
-  // Полная замена состава капсулы — используется модальным выбором вещей.
   const setCapsuleItems = useCallback(
-    (capsuleId, itemIds) => {
-      if (!userId) return;
+    async (capsuleId, itemIds) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      const userItemIds = new Set(
-        store.items.filter((item) => item.userId === userId).map((item) => item.id),
+      const userItemIds = new Set(items.map((item) => item.id));
+      const nextItemIds = [...new Set(itemIds)].filter((id) =>
+        userItemIds.has(id),
       );
 
-      setStore((current) => ({
-        ...current,
-        capsules: current.capsules.map((capsule) =>
-          capsule.id === capsuleId && capsule.userId === userId
-            ? {
-                ...capsule,
-                itemIds: [...new Set(itemIds)].filter((id) => userItemIds.has(id)),
-              }
-            : capsule,
-        ),
-      }));
+      try {
+        await replaceCapsuleItems(capsuleId, nextItemIds);
+        setCapsules((current) =>
+          current.map((capsule) =>
+            capsule.id === capsuleId
+              ? { ...capsule, itemIds: nextItemIds }
+              : capsule,
+          ),
+        );
+        pushNotice('Состав капсулы сохранён');
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [store.items, userId],
+    [authUser, items, pushNotice],
   );
 
   const setActiveCapsule = useCallback(
-    (capsuleId) => {
-      if (!userId) return;
+    async (capsuleId) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      setStore((current) => {
-        const belongsToUser = current.capsules.some(
-          (capsule) => capsule.id === capsuleId && capsule.userId === userId,
+      const belongsToUser = capsules.some(
+        (capsule) => capsule.id === capsuleId,
+      );
+      if (!belongsToUser) return validationError('Капсула не найдена');
+
+      try {
+        await saveActiveCapsule(authUser.id, capsuleId);
+        setProfile((current) =>
+          current ? { ...current, activeCapsuleId: capsuleId } : current,
         );
-        if (!belongsToUser) return current;
-
-        return {
-          ...current,
-          activeCapsuleByUser: { ...current.activeCapsuleByUser, [userId]: capsuleId },
-        };
-      });
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, capsules, pushNotice],
   );
 
   const createCapsule = useCallback(
-    (name) => {
-      if (!userId) return null;
+    async (name) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      const capsule = {
-        id: createId('capsule'),
-        userId,
-        name: name.trim(),
-        itemIds: [],
-      };
+      const trimmedName = String(name ?? '').trim();
+      if (!trimmedName) {
+        return validationError('Введите название капсулы');
+      }
 
-      setStore((current) => ({
-        ...current,
-        capsules: [...current.capsules, capsule],
-        activeCapsuleByUser: { ...current.activeCapsuleByUser, [userId]: capsule.id },
-      }));
+      if (trimmedName.length > 60) {
+        return validationError('Название капсулы — не длиннее 60 символов');
+      }
 
-      return capsule;
+      if (
+        capsules.some(
+          (capsule) => capsule.name.toLowerCase() === trimmedName.toLowerCase(),
+        )
+      ) {
+        return validationError('Капсула с таким названием уже есть');
+      }
+
+      try {
+        const row = await insertCapsule(authUser.id, trimmedName);
+        const capsule = {
+          id: row.id,
+          userId: row.user_id,
+          name: row.name,
+          itemIds: [],
+          createdAt: row.created_at,
+        };
+
+        setCapsules((current) => [...current, capsule]);
+
+        try {
+          await saveActiveCapsule(authUser.id, capsule.id);
+          setProfile((current) =>
+            current ? { ...current, activeCapsuleId: capsule.id } : current,
+          );
+        } catch (error) {
+          console.warn('Капсула создана, но активной не стала:', error);
+        }
+
+        pushNotice(`Капсула «${trimmedName}» создана`);
+        return { ok: true, capsule };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, capsules, pushNotice],
   );
 
   const deleteCapsule = useCallback(
-    (capsuleId) => {
-      if (!userId) return;
+    async (capsuleId) => {
+      if (!authUser) return validationError('Нет активной сессии');
 
-      setStore((current) => {
-        if (
-          !current.capsules.some(
-            (capsule) => capsule.id === capsuleId && capsule.userId === userId,
-          )
-        ) {
-          return current;
+      const target = capsules.find((capsule) => capsule.id === capsuleId);
+      if (!target) return validationError('Капсула не найдена');
+
+      const remaining = capsules.filter((capsule) => capsule.id !== capsuleId);
+      const nextActiveId =
+        profile?.activeCapsuleId === capsuleId
+          ? (remaining[0]?.id ?? null)
+          : (profile?.activeCapsuleId ?? null);
+
+      try {
+        await deleteCapsuleRow(capsuleId);
+
+        if (profile?.activeCapsuleId === capsuleId) {
+          await saveActiveCapsule(authUser.id, nextActiveId).catch((error) =>
+            console.warn('Не удалось переключить активную капсулу:', error),
+          );
         }
 
-        const capsules = current.capsules.filter(
-          (capsule) => !(capsule.id === capsuleId && capsule.userId === userId),
+        setCapsules(remaining);
+        setProfile((current) =>
+          current ? { ...current, activeCapsuleId: nextActiveId } : current,
         );
-        const nextActive =
-          current.activeCapsuleByUser[userId] === capsuleId
-            ? (capsules.find((capsule) => capsule.userId === userId)?.id ?? null)
-            : current.activeCapsuleByUser[userId];
-
-        return {
-          ...current,
-          capsules,
-          activeCapsuleByUser: { ...current.activeCapsuleByUser, [userId]: nextActive },
-        };
-      });
+        pushNotice(`Капсула «${target.name}» удалена`);
+        return { ok: true };
+      } catch (error) {
+        const message = humanizeSupabaseError(error);
+        pushNotice(message, 'error');
+        return validationError(message);
+      }
     },
-    [userId],
+    [authUser, capsules, profile, pushNotice],
   );
 
-  // Сброс к демо касается только текущего пользователя.
-  const resetToDemo = useCallback(() => {
-    if (!userId) return;
-    setStore((current) => resetUserToDemo(current, userId));
-  }, [userId]);
+  // «Сбросить к демо» возвращает текущему пользователю 14 стартовых вещей
+  // и удаляет его капсулы. Данные других аккаунтов RLS недоступны.
+  const resetToDemo = useCallback(async () => {
+    if (!authUser) return validationError('Нет активной сессии');
 
-  // Готовые OAuth-профили для компактного выбора на экране входа.
-  const providerProfiles = useMemo(
-    () =>
-      store.users
-        .filter(
-          (user) => user.provider === PROVIDER_GOOGLE || user.provider === PROVIDER_YANDEX,
-        )
-        .sort((left, right) => left.name.localeCompare(right.name, 'ru')),
-    [store.users],
-  );
+    try {
+      const paths = items.map((item) => item.imagePath).filter(Boolean);
+      if (paths.length > 0) {
+        await removeItemPhotos(paths).catch((error) =>
+          console.warn('Не удалось удалить фото при сбросе:', error),
+        );
+      }
+
+      await deleteAllUserItems(authUser.id);
+      await deleteAllUserCapsules(authUser.id);
+      await seedDemoItems(authUser.id);
+      await saveActiveCapsule(authUser.id, null);
+
+      const [nextItems, nextCapsules] = await Promise.all([
+        loadItems(authUser.id),
+        loadCapsules(authUser.id),
+      ]);
+
+      setItems(nextItems);
+      setCapsules(nextCapsules);
+      setProfile((current) =>
+        current ? { ...current, activeCapsuleId: null } : current,
+      );
+
+      pushNotice('Гардероб сброшен к демо');
+      return { ok: true };
+    } catch (error) {
+      const message = humanizeSupabaseError(error);
+      pushNotice(message, 'error');
+      return validationError(message);
+    }
+  }, [authUser, items, pushNotice]);
 
   return {
+    authUser,
     currentUser,
     items,
     capsules,
     activeCapsuleId,
     activeCapsule,
     capsuleItems,
-    providerProfiles,
-    register,
+    isAuthLoading,
+    isDataLoading,
+    loadError,
+    passwordRecovery,
+    notice,
+    providerLabel: authUser?.is_anonymous ? PROVIDER_ANONYMOUS : PROVIDER_EMAIL,
     login,
-    requestEmailCode,
-    loginWithCode,
-    loginWithProvider,
+    register,
+    resetPassword,
+    updatePassword,
+    cancelPasswordRecovery,
     demoLogin,
     logout,
     updateProfile,
@@ -596,5 +819,6 @@ export function useWardrobe() {
     createCapsule,
     deleteCapsule,
     resetToDemo,
+    reload,
   };
 }
